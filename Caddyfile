@@ -5,8 +5,15 @@
 #   docker run --rm caddy:2 caddy hash-password --plaintext 'YOUR_PASSWORD'
 
 videos.example.com {
-	basic_auth {
-		marketing $2a$14$REPLACE_WITH_GENERATED_HASH
+	redir /android /android/ 308
+	redir /android/vnc.html /android/ 302
+	handle_path /android/* {
+		reverse_proxy reel-viewer:6081
 	}
-	reverse_proxy app:8501
+	handle {
+		basic_auth {
+			marketing $2a$14$REPLACE_WITH_GENERATED_HASH
+		}
+		reverse_proxy app:8501
+	}
 }

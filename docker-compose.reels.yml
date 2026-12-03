@@ -1,0 +1,51 @@
+# Use alongside docker-compose.yml on the video-generator host.
+services:
+  app:
+    ports: !reset []
+    environment:
+      BVG_REEL_ANDROID_HOST: reel-android
+      BVG_REEL_VIEWER_URL: ${BVG_REEL_VIEWER_URL:-}
+    networks: [default, reel_device]
+
+  reel-gateway:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "${BVG_REEL_PANEL_BIND:-0.0.0.0}:8501:8501"
+    networks: [default, reel_device]
+    volumes:
+      - ./deploy/reel-android/Caddyfile:/etc/caddy/Caddyfile:ro
+
+  reel-viewer:
+    build:
+      context: ./deploy/reel-android/viewer
+      args:
+        ANDROID_IMAGE: ${BVG_REEL_ANDROID_IMAGE:-reel-android-api-ready:poc}
+    restart: unless-stopped
+    networks: [reel_device]
+
+  reel-android:
+    image: ${BVG_REEL_ANDROID_IMAGE:-reel-android-api-ready:poc}
+    restart: unless-stopped
+    init: true
+    devices: [/dev/kvm:/dev/kvm]
+    cpus: 5
+    mem_limit: 8g
+    networks: [reel_device]
+    ports:
+      - "127.0.0.1:16081:6080"
+    volumes:
+      - reel_android_data:/root/.android
+      - ./deploy/reel-android/start.sh:/opt/start-reels.sh:ro
+    entrypoint: [bash, /opt/start-reels.sh]
+
+  caddy:
+    networks: [default, reel_device]
+
+networks:
+  reel_device:
+
+volumes:
+  reel_android_data:
+    external: true
+    name: ${BVG_REEL_ANDROID_VOLUME:-reel-android-api-data}

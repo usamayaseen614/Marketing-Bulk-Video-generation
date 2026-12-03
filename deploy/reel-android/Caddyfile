@@ -1,0 +1,10 @@
+:8501 {
+	redir /android /android/ 308
+	redir /android/vnc.html /android/ 302
+	handle_path /android/* {
+		reverse_proxy reel-viewer:6081
+	}
+	handle {
+		reverse_proxy app:8501
+	}
+}
