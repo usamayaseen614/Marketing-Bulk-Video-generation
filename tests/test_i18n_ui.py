@@ -96,6 +96,7 @@ for page, title in (
     ("pages/1_Jobs.py", "📋 任务"),
     ("pages/2_Scraper.py", "🎵 素材抓取"),
     ("pages/3_Setup.py", "🔧 设置与诊断"),
+    ("pages/4_Reel_Comments.py", "Reel 评论视频"),
 ):
     at.switch_page(page)
     run()
@@ -110,6 +111,22 @@ for page, title in (
         assert at.get("progress")[0].proto.text == "downloading background images 1/3"
         at.button(key="switch_language").click()
         run()
+    if page == "pages/4_Reel_Comments.py":
+        assert at.checkbox(key="reel_crop_controls").value
+        at.text_area(key="reel_urls").set_value("https://www.instagram.com/reel/DgZ7RTaNnHQ/")
+        at.checkbox(key="reel_crop_controls").uncheck()
+        run()
+        at.radio(key="reel_link_mode").set_value("excel")
+        run()
+        reel_book = Workbook()
+        reel_book.active.append(["链接"])
+        reel_book.active.append(["https://www.instagram.com/reel/DgZ7RTaNnHQ/"])
+        reel_data = io.BytesIO()
+        reel_book.save(reel_data)
+        at.file_uploader(key="reel_xlsx").upload("reels.xlsx", reel_data.getvalue())
+        run()
+        assert not at.error
+        assert not at.checkbox(key="reel_crop_controls").value
     if page == "pages/2_Scraper.py":
         control("radio", "抓取内容").set_value("music")
         run()

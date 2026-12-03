@@ -41,6 +41,7 @@ import config
 # ---- job kinds
 KIND_RENDER = "render"
 KIND_SCRAPE = "scrape"
+KIND_REEL_COMMENTS = "reel_comments"
 KIND_CAPTIONS = "captions"
 # One submit that chains scrape -> clip choice -> captions -> render -> upload.
 KIND_PIPELINE = "pipeline"

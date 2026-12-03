@@ -728,3 +728,52 @@ batch in ~20–40 minutes.
 - **The worker is the thing to check when nothing happens.** If batches sit in
   the queue, the Setup page says so explicitly. `docker logs` on the container
   shows both processes; supervisord restarts either one if it dies.
+
+### Android for Reel comment videos
+
+The **Reel comment videos** page accepts one Instagram post or Reel URL per
+line, or links from the active worksheet of an .xlsx file. The worker checks the
+post's media ID, opens its native comments and plays the matching original in
+the upper Android split-screen pane. Android records both panes together. The
+default export removes system controls and includes the original audio when
+available. Each link runs for the source duration up to the selected limit
+(default 175 seconds). **Jobs** provides per-link MP4s, errors and a batch ZIP.
+
+Deploy on the nested-KVM host using the existing production Compose project,
+environment and data volumes. The overlay uses the existing local Android
+image and external login volume. Stop any standalone emulator that uses that
+volume before starting the Compose service. On an idle worker:
+
+```sh
+docker compose -p app -f docker-compose.yml -f docker-compose.reels.yml up -d --build app reel-android
+docker compose -p app -f docker-compose.yml -f docker-compose.reels.yml exec -T app adb -H reel-android -s emulator-5554 shell getprop sys.boot_completed
+```
+
+Install or update the small split-screen player on this Android volume when
+its Java source changes. Keep the volume and signing key between deployments.
+
+```sh
+docker build -t reel-player-builder deploy/reel-android/player
+mkdir -p -m 700 "$HOME/reel-player-build"
+docker run --rm --user "$(id -u):$(id -g)" -v "$HOME/reel-player-build:/out" \
+  -e PLAYER_KEYSTORE=/out/player.jks -e PLAYER_APK=/out/player.apk reel-player-builder
+docker cp "$HOME/reel-player-build/player.apk" app-reel-android-1:/tmp/reel-player.apk
+docker exec app-reel-android-1 adb install -r /tmp/reel-player.apk
+```
+
+On the existing `video-generator` instance the release directory is
+`/home/asher_quis_ai/reel-release`, the Compose project is `app`, and
+`.env` links to the original production environment in `/home/founder/app`.
+The deployment keeps the original `app_app_data`, `app_app_tmp` and
+`reel-android-api-data` volumes. Its local `Dockerfile.production-reels`
+adds the recording dependencies to the previous production image. Use
+`~/bin/srv run video-generator -- 'docker exec app-app-1 supervisorctl status'`
+to inspect the UI and worker.
+
+Enable Docker at boot. Both production containers use a restart policy and
+the worker launches the player on demand. For HTTP deployments the Android
+viewer listens only on the VM's loopback port 16081. Use the existing SSH
+tunnel for manual Instagram login and verification. For the authenticated
+HTTPS deployment in section 2B, retain its domain and password hash and add
+the Caddyfile's `/android/*` handler. Set `BVG_REEL_VIEWER_URL` to override
+the viewer address for an existing protected endpoint.

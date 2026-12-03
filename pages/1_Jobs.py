@@ -249,6 +249,7 @@ def render_job(job: dict, expanded: bool = False) -> None:
     label = job.get("label") or job["id"]
     kind = t({store.KIND_RENDER: "Render",
             store.KIND_SCRAPE: "Scrape",
+            store.KIND_REEL_COMMENTS: "Reel comment videos",
             store.KIND_CAPTIONS: "Caption pool",
             store.KIND_PIPELINE: "Full run"}.get(job["kind"], job["kind"]))
     header = f"{icon} {label} — {kind} · {t(job['status'])}"
@@ -370,7 +371,20 @@ def render_job(job: dict, expanded: bool = False) -> None:
         # ---- per-row detail
         items = store.list_items(job["id"], stage=stage_for(job))
         failed = [i for i in items if i["render_status"] == store.ITEM_FAILED]
-        if failed:
+        if job["kind"] == store.KIND_REEL_COMMENTS:
+            st.dataframe([{
+                t("Input row"): item["meta"]["source"], t("Reel link"): item["meta"]["url"],
+                t("Status"): t(item["render_status"]), t("Error"): t(item["render_error"] or ""),
+            } for item in items], hide_index=True, width="stretch")
+            folder = store.videos_dir(job["id"])
+            names = [item["name"] for item in items if item["render_status"] == store.ITEM_DONE
+                     and (folder / item["name"]).is_file()]
+            if names:
+                filename = (names[0] if len(names) == 1 else
+                            st.selectbox(t("Choose a video"), names, key=f"reel_pick_{job['id']}"))
+                ui_common.offer_file_download(folder / filename, f"reel_{job['id']}_{filename}",
+                                              "Download MP4", mime="video/mp4")
+        elif failed:
             with st.expander(t("Failed rows ({0})", len(failed)), expanded=False):
                 st.dataframe(
                     pd.DataFrame([{"Row": i["idx"], "Error": i["render_error"]}

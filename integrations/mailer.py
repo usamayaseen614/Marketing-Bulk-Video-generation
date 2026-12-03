@@ -273,7 +273,7 @@ def send_job_notification(job: dict, status: str, result: Optional[dict],
     kind = job.get("kind")
 
     if status == store.STATUS_SUCCEEDED:
-        if kind in (store.KIND_RENDER, store.KIND_PIPELINE):
+        if kind in (store.KIND_RENDER, store.KIND_PIPELINE, store.KIND_REEL_COMMENTS):
             failed = result.get("failed") or 0
             subject = (f"Videos ready: {result.get('rendered', 0)} of "
                        f"{result.get('total', 0)} — {label}")
@@ -288,7 +288,7 @@ def send_job_notification(job: dict, status: str, result: Optional[dict],
         subject = f"FAILED: {label}"
 
     if status == store.STATUS_SUCCEEDED:
-        if kind in (store.KIND_RENDER, store.KIND_PIPELINE):
+        if kind in (store.KIND_RENDER, store.KIND_PIPELINE, store.KIND_REEL_COMMENTS):
             body = _render_body(job, status, result)
         elif kind == store.KIND_CAPTIONS:
             body = _captions_body(job, status, result)

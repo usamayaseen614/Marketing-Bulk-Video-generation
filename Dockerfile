@@ -66,6 +66,10 @@ stuart_bell vera'.split(); \
 print('pocket-tts cached:', len(voices), 'voices at', m.sample_rate, 'Hz')" \
     || echo "WARNING: Pocket TTS weights not pre-cached; the first voiceover job fetches them"
 
+# The Reel comments worker connects to the emulator's private ADB server.
+RUN apt-get update && apt-get install -y --no-install-recommends adb tesseract-ocr tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
+
 # Every top-level module, as a glob rather than a hand-maintained list.
 # Listing them individually is how batching.py got left out of the image: it
 # imported fine locally and every render on the VM died with
@@ -103,7 +107,7 @@ import importlib, sys; \
 mods = ['config','workspace','presets','results','batching','packing','video_generator', \
         'text_grids', \
         'preview_editor','jobs.store','jobs.worker','jobs.runners.render', \
-        'jobs.runners.scrape','jobs.runners.captions','integrations.drive', \
+        'jobs.runners.reel_comments','jobs.reel_inputs','jobs.runners.scrape','jobs.runners.captions','integrations.drive', \
         'integrations.mailer','captions.naming','captions.pool', \
         'captions.assign','scrapers.tiktok','tools.zip_drive_tk', \
         'jobs.runners.voice','speech.beats','speech.pool','speech.synth']; \

@@ -74,6 +74,9 @@ def _get_runner(kind: str) -> Callable[[dict], dict]:
     if kind == store.KIND_RENDER:
         from jobs.runners import render
         return render.run
+    if kind == store.KIND_REEL_COMMENTS:
+        from jobs.runners import reel_comments
+        return reel_comments.run
     if kind == store.KIND_SCRAPE:
         from jobs.runners import scrape
         return scrape.run
