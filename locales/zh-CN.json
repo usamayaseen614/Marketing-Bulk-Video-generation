@@ -1,6 +1,8 @@
 {
   "Reel comment videos": "Reel 评论视频",
-  "Open Android and sign in to Instagram": "打开安卓模拟器，登录 Instagram",
+  "Connect to Android": "连接安卓",
+  "Android": "安卓设备",
+  "Open in a new tab": "在新标签页打开",
   "Android is starting or unavailable. Refresh to check the device.": "安卓模拟器正在启动或尚未连接。可刷新查看设备状态。",
   "Refresh device status": "刷新设备状态",
   "Reel links": "Reel 链接",
@@ -24,7 +26,6 @@
   "Choose a video": "选择视频",
   "Download MP4": "下载 MP4",
   "Invalid Instagram Reel link": "无效的 Instagram Reel 链接",
-  "To sign in over HTTP, open the private Android tunnel to port 16081.": "通过 HTTP 面板登录安卓前，请先连接用于访问 16081 端口的私有隧道。",
   "Instagram requires login or verification in the Android viewer.": "请打开安卓模拟器，完成 Instagram 登录或验证。",
   "No readable comments loaded on this post.": "这条 Reel 没有加载出可读评论。",
   "The comment panel did not finish opening.": "评论面板未能展开。",

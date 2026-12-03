@@ -5,13 +5,14 @@
 #   docker run --rm caddy:2 caddy hash-password --plaintext 'YOUR_PASSWORD'
 
 videos.example.com {
-	basic_auth {
-		marketing $2a$14$REPLACE_WITH_GENERATED_HASH
-	}
+	redir /android/ /android/vnc.html?autoconnect=1&resize=scale&path=android%2Fwebsockify 302
 	handle_path /android/* {
 		reverse_proxy reel-android:6080
 	}
 	handle {
+		basic_auth {
+			marketing $2a$14$REPLACE_WITH_GENERATED_HASH
+		}
 		reverse_proxy app:8501
 	}
 }

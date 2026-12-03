@@ -1,10 +1,20 @@
 # Use alongside docker-compose.yml on the video-generator host.
 services:
   app:
+    ports: !reset []
     environment:
       BVG_REEL_ANDROID_HOST: reel-android
       BVG_REEL_VIEWER_URL: ${BVG_REEL_VIEWER_URL:-}
     networks: [default, reel_device]
+
+  reel-gateway:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "${BVG_REEL_PANEL_BIND:-0.0.0.0}:8501:8501"
+    networks: [default, reel_device]
+    volumes:
+      - ./deploy/reel-android/Caddyfile:/etc/caddy/Caddyfile:ro
 
   reel-android:
     image: ${BVG_REEL_ANDROID_IMAGE:-reel-android-api-ready:poc}

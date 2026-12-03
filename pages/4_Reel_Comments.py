@@ -5,6 +5,7 @@ from zipfile import BadZipFile
 from xml.etree.ElementTree import ParseError
 
 import streamlit as st
+import streamlit.components.v1 as components
 from openpyxl.utils.exceptions import InvalidFileException
 
 import ui_common
@@ -21,17 +22,20 @@ ready = False
 if os.environ.get("BVG_REEL_ANDROID_HOST"):
     if not viewer:
         panel = urlsplit(st.context.url)
-        if panel.scheme == "https":
-            viewer = f"https://{panel.netloc}/android/vnc.html?autoconnect=1&resize=scale&path=android%2Fwebsockify"
-        else:
-            viewer = "http://127.0.0.1:16081/vnc.html?autoconnect=1&resize=scale"
-            st.caption(t("To sign in over HTTP, open the private Android tunnel to port 16081."))
+        viewer = f"{panel.scheme}://{panel.netloc}/android/"
     try:
         ready = reel_device.adb("shell", "getprop", "sys.boot_completed", timeout=3).strip() == b"1"
     except RuntimeError:
         pass
 if viewer:
-    st.link_button(t("Open Android and sign in to Instagram"), viewer)
+    @st.dialog(t("Android"), width="large")
+    def show_device():
+        embed = getattr(st, "iframe", components.iframe)
+        embed(viewer, height=520, tab_index=0)
+        st.link_button(t("Open in a new tab"), viewer)
+
+    if st.button(t("Connect to Android"), icon=":material/smartphone:"):
+        show_device()
 if not ready:
     st.warning(t("Android is starting or unavailable. Refresh to check the device."))
     st.button(t("Refresh device status"))

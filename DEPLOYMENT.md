@@ -745,7 +745,7 @@ image and external login volume. Stop any standalone emulator that uses that
 volume before starting the Compose service. On an idle worker:
 
 ```sh
-docker compose -p app -f docker-compose.yml -f docker-compose.reels.yml up -d --build app reel-android
+docker compose -p app -f docker-compose.yml -f docker-compose.reels.yml up -d --build app reel-android reel-gateway
 docker compose -p app -f docker-compose.yml -f docker-compose.reels.yml exec -T app adb -H reel-android -s emulator-5554 shell getprop sys.boot_completed
 ```
 
@@ -770,10 +770,15 @@ adds the recording dependencies to the previous production image. Use
 `~/bin/srv run video-generator -- 'docker exec app-app-1 supervisorctl status'`
 to inspect the UI and worker.
 
-Enable Docker at boot. Both production containers use a restart policy and
-the worker launches the player on demand. For HTTP deployments the Android
-viewer listens only on the VM's loopback port 16081. Use the existing SSH
-tunnel for manual Instagram login and verification. For the authenticated
-HTTPS deployment in section 2B, retain its domain and password hash and add
-the Caddyfile's `/android/*` handler. Set `BVG_REEL_VIEWER_URL` to override
-the viewer address for an existing protected endpoint.
+Enable Docker at boot. The app, emulator and gateway restart with Docker.
+Open **Connect to Android** on the Reel comment videos page from a desktop
+or mobile browser. The gateway serves the viewer and its WebSocket under
+`/android/` on the same host and port as the panel. Anyone who can reach
+this endpoint can operate the shared device. Instagram handles account
+verification inside the app.
+
+When using the HTTPS deployment in section 2B, set
+`BVG_REEL_PANEL_BIND=127.0.0.1` in the Compose environment and use the
+Android handler from the repository Caddyfile on the HTTPS host. The panel
+uses its configured basic authentication and the Android viewer allows
+anonymous access. `BVG_REEL_VIEWER_URL` can override the viewer address.
