@@ -1,7 +1,8 @@
 :8501 {
-	redir /android/ /android/vnc.html?autoconnect=1&resize=scale&path=android%2Fwebsockify 302
+	redir /android /android/ 308
+	redir /android/vnc.html /android/ 302
 	handle_path /android/* {
-		reverse_proxy reel-android:6080
+		reverse_proxy reel-viewer:6081
 	}
 	handle {
 		reverse_proxy app:8501

@@ -42,7 +42,8 @@ def record(code, seconds, crop_controls, work):
 
 def open_panes(code, owner):
     # /p/ opens the post itself; the Reels viewer can advance to a recommendation.
-    adb("shell", "am", "start", "-W", "--activity-new-task", "--activity-clear-task",
+    # Android 11 accepts NEW_TASK | CLEAR_TASK together as a numeric intent flag.
+    adb("shell", "am", "start", "-W", "-f", "0x10008000",
         "-a", "android.intent.action.VIEW", "-d", f"https://www.instagram.com/p/{code}/",
         "-p", "com.instagram.android")
     post = wait_for(lambda r: find(r, f"Profile picture of {owner}") is not None

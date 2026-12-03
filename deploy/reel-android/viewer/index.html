@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<title>安卓设备</title>
+<style>
+* { box-sizing: border-box; }
+:root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #181818; color: #eee; }
+body { margin: 0 auto; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+main { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; position: relative; }
+#phone { display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+#status { position: absolute; background: #242424; padding: .7em 1em; border-radius: .5em; }
+footer { display: flex; width: min(100%, 42rem); align-self: center; align-items: center; gap: 6px;
+  padding: 8px max(5px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)); }
+button, textarea { font: inherit; color: inherit; background: #2a2a2a; border: 1px solid #525252; border-radius: 6px; }
+button { padding: 0 .65em; height: 40px; white-space: nowrap; cursor: pointer; }
+textarea { flex: 1; min-width: 0; height: 40px; padding: 8px; resize: none; font-size: 16px; }
+:focus-visible { outline: 2px solid #92bdff; outline-offset: -2px; }
+</style>
+</head>
+<body>
+<main><img id="phone" alt="Android" draggable="false" hidden><span id="status" role="status"></span></main>
+<footer>
+<button type="button" id="back"></button>
+<textarea rows="1" id="keyboard" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+<button type="button" id="enter"></button>
+</footer>
+<script type="module">
+const phone = document.querySelector('#phone');
+const stage = document.querySelector('main');
+const keyboard = document.querySelector('#keyboard');
+const status = document.querySelector('#status');
+const en = new URLSearchParams(location.search).get('lang') === 'en';
+const label = (zh, english) => en ? english : zh;
+document.documentElement.lang = en ? 'en' : 'zh-CN';
+document.title = label('安卓设备', 'Android');
+keyboard.placeholder = label('输入或粘贴到手机', 'Type or paste into phone');
+keyboard.setAttribute('aria-label', keyboard.placeholder);
+const back = document.querySelector('#back'), enter = document.querySelector('#enter');
+back.textContent = label('返回', 'Back');
+enter.textContent = label('回车', 'Enter');
+back.onclick = () => send({type: 'key', key: 'GoBack'});
+enter.onclick = () => send({type: 'key', key: 'Enter'});
+
+let ws, frameURL, retry, active = true;
+function send(message) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+}
+function fit() {
+  if (!phone.naturalWidth) return;
+  const scale = Math.min(stage.clientWidth / phone.naturalWidth, stage.clientHeight / phone.naturalHeight);
+  phone.style.width = Math.floor(phone.naturalWidth * scale) + 'px';
+  phone.style.height = Math.floor(phone.naturalHeight * scale) + 'px';
+}
+new ResizeObserver(fit).observe(stage);
+phone.onload = fit;
+function connect() {
+  status.hidden = false;
+  status.textContent = label('正在连接安卓…', 'Connecting to Android…');
+  const url = new URL('control', location.href);
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(url);
+  ws.onmessage = ({data}) => {
+    const previous = frameURL;
+    frameURL = URL.createObjectURL(data);
+    phone.src = frameURL;
+    phone.hidden = false;
+    status.hidden = true;
+    if (previous) URL.revokeObjectURL(previous);
+  };
+  ws.onclose = () => {
+    status.hidden = false;
+    status.textContent = label('连接已断开，正在重连…', 'Disconnected. Reconnecting…');
+    if (active) retry = setTimeout(connect, 1200);
+  };
+}
+connect();
+window.addEventListener('pagehide', () => { active = false; clearTimeout(retry); ws.close(); });
+window.addEventListener('pageshow', e => { if (e.persisted) { active = true; connect(); } });
+
+function point(event, down) {
+  const box = phone.getBoundingClientRect();
+  const clamp = n => Math.max(0, Math.min(1, n));
+  send({type: 'touch', down, x: clamp((event.clientX - box.left) / box.width),
+        y: clamp((event.clientY - box.top) / box.height)});
+}
+phone.onpointerdown = e => {
+  if (!e.isPrimary || e.button !== 0) return;
+  e.preventDefault();
+  phone.setPointerCapture(e.pointerId);
+  if (e.pointerType === 'mouse') keyboard.focus({preventScroll: true});
+  point(e, true);
+};
+phone.onpointermove = e => { if (phone.hasPointerCapture(e.pointerId)) point(e, true); };
+phone.onpointerup = phone.onpointercancel = e => {
+  if (phone.hasPointerCapture(e.pointerId)) {
+    point(e, false);
+    phone.releasePointerCapture(e.pointerId);
+  }
+};
+
+let composing = false;
+const editKeys = new Set(['Enter','Backspace','Delete','Tab','Escape','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End']);
+function flush() {
+  if (!composing && keyboard.value) {
+    send({type: 'text', text: keyboard.value});
+    keyboard.value = '';
+  }
+}
+keyboard.oncompositionstart = () => { composing = true; };
+keyboard.oncompositionend = () => { composing = false; setTimeout(flush, 0); };
+keyboard.oninput = e => { if (!e.isComposing) flush(); };
+keyboard.onkeydown = e => {
+  if (composing || e.isComposing || e.keyCode === 229) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+    e.preventDefault();
+    send({type:'selectAll'});
+  } else if (editKeys.has(e.key)) {
+    e.preventDefault();
+    send({type:'key', key:e.key});
+  }
+};
+keyboard.onbeforeinput = e => {
+  if (composing || e.isComposing) return;
+  const key = {deleteContentBackward:'Backspace', deleteContentForward:'Delete', insertLineBreak:'Enter'}[e.inputType];
+  if (key) { e.preventDefault(); send({type:'key', key}); }
+};
+keyboard.onpaste = e => {
+  const text = e.clipboardData?.getData('text/plain');
+  if (text) { e.preventDefault(); send({type:'paste', text}); }
+};
+</script>
+</body>
+</html>

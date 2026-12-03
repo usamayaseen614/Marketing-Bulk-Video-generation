@@ -745,7 +745,7 @@ image and external login volume. Stop any standalone emulator that uses that
 volume before starting the Compose service. On an idle worker:
 
 ```sh
-docker compose -p app -f docker-compose.yml -f docker-compose.reels.yml up -d --build app reel-android reel-gateway
+docker compose -p app -f docker-compose.yml -f docker-compose.reels.yml up -d --build app reel-android reel-viewer reel-gateway
 docker compose -p app -f docker-compose.yml -f docker-compose.reels.yml exec -T app adb -H reel-android -s emulator-5554 shell getprop sys.boot_completed
 ```
 
@@ -770,11 +770,14 @@ adds the recording dependencies to the previous production image. Use
 `~/bin/srv run video-generator -- 'docker exec app-app-1 supervisorctl status'`
 to inspect the UI and worker.
 
-Enable Docker at boot. The app, emulator and gateway restart with Docker.
+Enable Docker at boot. The app, emulator, viewer and gateway restart with Docker.
 Open **Connect to Android** on the Reel comment videos page from a desktop
 or mobile browser. The gateway serves the viewer and its WebSocket under
 `/android/` on the same host and port as the panel. Anyone who can reach
-this endpoint can operate the shared device. Instagram handles account
+this endpoint can operate the shared device. The viewer fits the Android display
+to the browser window. Click an Android text field and type or paste with
+Cmd+V or Ctrl+V. On a touch device, select an Android field, then use the
+input bar below the display to type or paste. Instagram handles account
 verification inside the app.
 
 When using the HTTPS deployment in section 2B, set

@@ -16,6 +16,14 @@ services:
     volumes:
       - ./deploy/reel-android/Caddyfile:/etc/caddy/Caddyfile:ro
 
+  reel-viewer:
+    build:
+      context: ./deploy/reel-android/viewer
+      args:
+        ANDROID_IMAGE: ${BVG_REEL_ANDROID_IMAGE:-reel-android-api-ready:poc}
+    restart: unless-stopped
+    networks: [reel_device]
+
   reel-android:
     image: ${BVG_REEL_ANDROID_IMAGE:-reel-android-api-ready:poc}
     restart: unless-stopped

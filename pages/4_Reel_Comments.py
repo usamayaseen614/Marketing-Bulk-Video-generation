@@ -9,7 +9,7 @@ import streamlit.components.v1 as components
 from openpyxl.utils.exceptions import InvalidFileException
 
 import ui_common
-from i18n import language_header, option_labels, t
+from i18n import language, language_header, option_labels, t
 from jobs import reel_device, reel_inputs, store
 
 st.set_page_config(page_title=t("Reel comment videos"), page_icon="📱", layout="wide")
@@ -22,14 +22,30 @@ ready = False
 if os.environ.get("BVG_REEL_ANDROID_HOST"):
     if not viewer:
         panel = urlsplit(st.context.url)
-        viewer = f"{panel.scheme}://{panel.netloc}/android/"
+        viewer = f"{panel.scheme}://{panel.netloc}/android/?lang={language()}"
     try:
         ready = reel_device.adb("shell", "getprop", "sys.boot_completed", timeout=3).strip() == b"1"
     except RuntimeError:
         pass
 if viewer:
-    @st.dialog(t("Android"), width="large")
+    @st.dialog(t("Android"), width="small")
     def show_device():
+        st.html("""<style>
+          [role="dialog"] [data-testid="stElementContainer"]:has(> iframe),
+          [role="dialog"] iframe {
+            height: clamp(180px, calc(100dvh - 205px), 960px); min-height: 0;
+          }
+          @media (max-width: 600px) {
+            [role="dialog"]:has(iframe) {
+              position: fixed; inset: 0; margin: 0; width: 100%; max-width: none;
+              height: 100dvh; max-height: none; border-radius: 0;
+            }
+            [role="dialog"]:has(iframe) > h2 { padding: 12px 18px 4px; }
+            [role="dialog"]:has(iframe) > div:last-child { padding: 4px 12px 8px; }
+            [role="dialog"] [data-testid="stElementContainer"]:has(> iframe),
+            [role="dialog"] iframe { height: calc(100dvh - 7.5rem); }
+          }
+        </style>""")
         embed = getattr(st, "iframe", components.iframe)
         embed(viewer, height=520, tab_index=0)
         st.link_button(t("Open in a new tab"), viewer)
