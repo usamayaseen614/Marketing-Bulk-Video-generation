@@ -162,8 +162,10 @@ def test_frames_clip_and_filters(inputs, tmp_path, bundled):
         assert video["codec_name"] == "h264" and video["pix_fmt"] == "yuv420p"
         assert audio["codec_name"] == "aac" and "title" not in metadata["format"]["tags"]
         expected = 5 if preview else (7-.4-.3)/1.1
-        assert abs(float(video["duration"])-expected) < .1
-        assert abs(float(audio["duration"])-expected) < .1
+        expected_frames = 120 if preview else 137
+        assert int(video["nb_frames"]) == expected_frames
+        assert float(video["duration"]) == pytest.approx(expected_frames / 24)
+        assert float(audio["duration"]) == pytest.approx(expected, abs=.001)
 
 
 def probe_streams(path):
@@ -172,6 +174,30 @@ def probe_streams(path):
         pytest.skip("Stream metadata assertions require the ffprobe CLI.")
     return json.loads(subprocess.check_output([ffprobe, "-v", "error", "-show_streams",
                                                "-show_format", "-of", "json", str(path)]))
+
+
+def test_render_filters_reach_eof_with_looped_music(inputs, tmp_path, bundled, monkeypatch):
+    source = inputs / "source.mp4"
+    media = vt.probe(source)
+    params = dict(vt.sample(vt.defaults(), 0), Audio_Mode="mix_bgm", Trim_Start=1.,
+                  Trim_End=4., Speed=.5)
+    run = vt._run
+
+    def run_without_output_limit(args):
+        graph = args[args.index("-filter_complex") + 1]
+        video = graph.split(";")[0]
+        assert video.index("fps=24:round=up") < video.index("tpad=") < video.index("trim=duration=4.0[v]")
+        # Let the filters signal EOF themselves, including amix with a looping input.
+        limit = args.index("-t", args.index("-map"))
+        run(args[:limit] + args[limit + 2:])
+
+    monkeypatch.setattr(vt, "_run", run_without_output_limit)
+    monkeypatch.setattr(config, "RENDER_TIMEOUT", 15)
+    out = tmp_path / "mixed.mp4"
+    vt.render(source, out, params, media, inputs / "song.wav")
+    video, audio = probe_streams(out)["streams"]
+    assert int(video["nb_frames"]) == 96
+    assert float(video["duration"]) == float(audio["duration"]) == 4
 
 
 @pytest.mark.parametrize("name,mode,audio", [("silent", "keep", False), ("source", "mute", False),
@@ -414,7 +440,8 @@ def test_trim_inside_vfr_gap_with_short_audio_chunks(tmp_path, bundled):
         out = tmp_path / "trimmed.mp4"
         vt.render(source, out, params, media, preview_at=at)
         video, audio = probe_streams(out)["streams"]
-        assert float(video["duration"]) == pytest.approx(.25, abs=1/30)
+        assert int(video["nb_frames"]) == 8
+        assert float(video["duration"]) == pytest.approx(8/30, abs=1e-6)
         assert float(audio["duration"]) == pytest.approx(.25, abs=.025)
         samples = subprocess.check_output([bundled, "-v", "error", "-i", str(out),
                                            "-vn", "-f", "f32le", "-"])
@@ -512,6 +539,8 @@ def test_one_pixel_source(tmp_path, bundled):
     vt.render(source, out, vt.sample(vt.defaults(), 0), vt.probe(source))
     video = probe_streams(out)["streams"][0]
     assert (video["width"], video["height"]) == (2, 8)
+    assert int(video["nb_frames"]) == 1
+    assert float(video["duration"]) == .5
 
 
 def test_failure_email_reports_delivery_and_attaches_log(tmp_path, monkeypatch):

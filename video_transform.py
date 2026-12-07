@@ -294,8 +294,11 @@ def render(source: Path, dest: Path, p: dict, media: Media, music: Path | None =
         args.extend(["-stream_loop", "-1", "-i", str(music)])
     fps = media.fps if p["Output_FPS"] == "original" else 30
     rate = Fraction(fps).limit_denominator(100000)
+    # Pad on the output frame clock. On FFmpeg 7.1, padding on AVTB can clone
+    # frames at microsecond intervals.
     graph = [f"[0:V:0]settb=AVTB,setpts=max(0\\,PTS-STARTPTS-{lead}/TB)/{speed},"
-             f"{picture(media, p)},tpad=stop_mode=clone:stop=-1,fps={rate}:round=up[v]"]
+             f"{picture(media, p)},fps={rate}:round=up,tpad=stop_mode=clone:stop_duration={length},"
+             f"trim=duration={length}[v]"]
     if original or bgm:
         graph.extend(_audio_graph(p, end-start, original, bgm, audio_input, source_offset, offset, length))
     args += ["-filter_complex_threads", "1", "-filter_complex", ";".join(graph), "-map", "[v]"]
