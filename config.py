@@ -110,15 +110,7 @@ PRESETS_ROOT = Path(_str("BVG_PRESETS_ROOT") or (JOBS_ROOT / "_presets")).resolv
 # promos costs no extra disk; 0 keeps everything until deleted by hand.
 PRESETS_MAX = max(0, _int("BVG_PRESETS_MAX", 30))
 
-# The one place the app writes bulk data OUTSIDE JOBS_ROOT: the Jobs page moves
-# a result ZIP over 5 GB here so Tornado can stream it from disk rather than
-# buffering it in Python memory.
-#
-# Named here rather than in ui_common because the headless worker has to delete
-# these and ui_common imports streamlit. Worth stating plainly: every reaper in
-# this codebase has only ever walked JOBS_ROOT/<job_id>, so a ZIP that moved
-# here was immortal — and under Docker it lands on the container's writable
-# layer, filling the VM's boot disk rather than the mounted data volume.
+# Previous releases moved large result ZIPs here. Jobs can still retrieve and reap them.
 STATIC_DOWNLOADS = Path(__file__).parent / "static" / "downloads"
 
 

@@ -279,6 +279,8 @@ def send_job_notification(job: dict, status: str, result: Optional[dict],
                        f"{result.get('total', 0)} — {label}")
             if failed:
                 subject += f" ({failed} failed)"
+        elif kind == store.KIND_TRANSFORM:
+            subject = f"Video transform complete: {result.get('rendered', 0)} videos — {label}"
         elif kind == store.KIND_CAPTIONS:
             subject = (f"Caption pool ready: "
                        f"{result.get('combinations', 0):,} combinations")
@@ -290,6 +292,9 @@ def send_job_notification(job: dict, status: str, result: Optional[dict],
     if status == store.STATUS_SUCCEEDED:
         if kind in (store.KIND_RENDER, store.KIND_PIPELINE):
             body = _render_body(job, status, result)
+        elif kind == store.KIND_TRANSFORM:
+            destination = result.get("drive_link") or "Download the ZIP from the Jobs page."
+            body = f"{label}\n{result['rendered']} transformed videos.\n{destination}"
         elif kind == store.KIND_CAPTIONS:
             body = _captions_body(job, status, result)
         else:
@@ -303,9 +308,16 @@ def send_job_notification(job: dict, status: str, result: Optional[dict],
             "Error:",
             error or "(no error recorded)",
             "",
-            "Anything already finished is kept — resubmitting resumes from "
-            "where this stopped rather than starting over.",
+            ("Open the Jobs page for the transform log and available outputs."
+             if kind == store.KIND_TRANSFORM else
+             "Anything already finished is kept — resubmitting resumes from "
+             "where this stopped rather than starting over."),
         ])
+        if kind == store.KIND_TRANSFORM and result:
+            body += (f"\nUploaded: {result['uploaded']} of {result['rendered']} rendered videos."
+                     f"\nUpload failures: {result['upload_failed']}.")
+            if result.get("drive_link"):
+                body += f"\n{result['drive_link']}"
         # Partial progress is the most useful thing in a failure mail.
         try:
             counts = store.item_counts(job["id"])
@@ -318,7 +330,7 @@ def send_job_notification(job: dict, status: str, result: Optional[dict],
             pass
 
     attachments = []
-    sheet = result.get("sheet_path")
+    sheet = result.get("log_path") if kind == store.KIND_TRANSFORM else result.get("sheet_path")
     if sheet and Path(sheet).is_file():
         attachments.append(Path(sheet))
 

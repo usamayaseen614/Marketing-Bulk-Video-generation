@@ -248,6 +248,7 @@ def render_job(job: dict, expanded: bool = False) -> None:
     icon = _STATUS_ICON.get(job["status"], "•")
     label = job.get("label") or job["id"]
     kind = t({store.KIND_RENDER: "Render",
+            store.KIND_TRANSFORM: "Video Transform",
             store.KIND_SCRAPE: "Scrape",
             store.KIND_CAPTIONS: "Caption pool",
             store.KIND_PIPELINE: "Full run"}.get(job["kind"], job["kind"]))
@@ -279,10 +280,12 @@ def render_job(job: dict, expanded: bool = False) -> None:
                 else:
                     st.warning(t("Too late — it already started."))
 
-        if job.get("error"):
-            st.error(t(job["error"]))
-
         result = job.get("result") or {}
+        if job.get("error"):
+            if job["kind"] == store.KIND_TRANSFORM and result and not result.get("upload_failures"):
+                st.error(t("{0} render failures, {1} upload failures.", result["failed"], result["upload_failed"]))
+            else:
+                st.error(t(job["error"]))
 
         drive_link = result.get("drive_link")
         if drive_link:
@@ -294,6 +297,8 @@ def render_job(job: dict, expanded: bool = False) -> None:
         # ---- downloads (the ZIP fallback, still useful when someone wants the
         # files directly rather than through Drive)
         zip_path = result.get("zip_path")
+        if zip_path and not Path(zip_path).is_file():
+            zip_path = settings.STATIC_DOWNLOADS / job["id"] / Path(zip_path).name
         if zip_path and Path(zip_path).is_file():
             if job["kind"] == store.KIND_SCRAPE and result.get("asset") == "music":
                 label = "⬇️ Download all tracks (ZIP)"
@@ -349,8 +354,7 @@ def render_job(job: dict, expanded: bool = False) -> None:
                 )
         elif drive_link and job["status"] == store.STATUS_SUCCEEDED:
             st.caption(
-                t("The outputs are in Google Drive and the local copies have "
-                "been removed from this server.")
+                t("The outputs are in Google Drive.")
             )
         elif job["status"] == store.STATUS_SUCCEEDED and counts["rendered"]:
             st.caption(
@@ -366,6 +370,11 @@ def render_job(job: dict, expanded: bool = False) -> None:
         sheet = result.get("sheet_path")
         if sheet and Path(sheet).is_file():
             show_captions(job, Path(sheet), label)
+
+        if job["kind"] == store.KIND_TRANSFORM and job["status"] not in ACTIVE:
+            log = store.job_dir(job["id"]) / "transform_log.csv"
+            ui_common.offer_file_download(log, f"transform_log_{job['id']}",
+                                          "Download transform log", mime="text/csv")
 
         # ---- per-row detail
         items = store.list_items(job["id"], stage=stage_for(job))

@@ -5,6 +5,8 @@ from pathlib import Path
 import string
 import sys
 import tempfile
+from unittest import TestCase
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -13,9 +15,11 @@ os.environ["BVG_JOBS_ROOT"] = tempfile.mkdtemp(prefix="i18n_ui_")
 
 from openpyxl import Workbook
 from streamlit.testing.v1 import AppTest
+from streamlit.testing.v1.util import patch_config_options
 
 from i18n import chinese_catalog
 import parameter_presets
+import video_transform as vt
 from jobs import store
 
 
@@ -96,6 +100,7 @@ for page, title in (
     ("pages/1_Jobs.py", "📋 任务"),
     ("pages/2_Scraper.py", "🎵 素材抓取"),
     ("pages/3_Setup.py", "🔧 设置与诊断"),
+    ("pages/4_Video_Transform.py", "🎞️ 批量视频处理"),
 ):
     at.switch_page(page)
     run()
@@ -123,6 +128,80 @@ for page, title in (
         at.button(key="switch_language").click()
         run()
 
+    if page == "pages/4_Video_Transform.py":
+        assert not at.error
+        control("slider", "缩放（%）").set_range(105, 118)
+        control("file_uploader", "输入视频").set_value([("sample.mp4", (ROOT / "static/promo.mp4").read_bytes(), "video/mp4")])
+        control("number_input", "每个输入视频的版本数").set_value(2)
+        run()
+        at.button(key="switch_language").click()
+        run()
+        assert not at.error
+        assert tuple(control("slider", "Zoom (%)").value) == (105, 118)
+        assert control("file_uploader", "Input videos").value[0].name == "sample.mp4"
+        control("button", "Preview frames").click()
+        run()
+        assert not at.error
+        preview_seed = at.session_state["vt_preview_result"]["params"]["Seed"]
+        assert at.session_state["vt_preview_result"]["after"].startswith(b"\x89PNG")
+        control("button", "🎲 Re-roll random sample").click()
+        run()
+        assert at.session_state["vt_preview_result"]["params"]["Seed"] != preview_seed
+        control("button", "Render 5s preview clip (with audio)").click()
+        run()
+        assert not at.error and at.get("video")
+        control("button", "Queue transform job").click()
+        run()
+        assert not at.error
+        submitted = store.list_jobs(kinds=[store.KIND_TRANSFORM])[0]
+        assert [i["name"] for i in store.list_items(submitted["id"])] == ["sample_v01.mp4", "sample_v02.mp4"]
+        staged = store.assets_dir(submitted["id"]) / "inputs" / "sample.mp4"
+        assert staged.read_bytes() == (ROOT / "static/promo.mp4").read_bytes()
+        control("text_input", "Preset name").set_value("My transform")
+        run()
+        control("button", "Save preset").click()
+        run()
+        import transform_presets
+        custom = transform_presets.records()[-1]
+        assert custom["name"] == "My transform"
+        with patch_config_options({"global.disableWidgetStateDuplicationWarning": False}), \
+             TestCase().assertNoLogs("streamlit.elements.lib.policies", level="WARNING"):
+            for preset in (r for r in transform_presets.records() if r["builtin"]):
+                control("selectbox", "Preset").select(preset["id"])
+                control("button", "Load preset").click()
+                run()
+                assert not at.error and not at.warning
+                assert control("number_input", "Variants per input video").value == preset["variants"]
+                assert "vt_BGM_Track" not in at.session_state
+                for key, spec in vt.NUMBERS.items():
+                    value = at.session_state[f"vt_{key}"]
+                    assert value == tuple(preset["settings"][key])
+                    assert all(type(endpoint) is type(spec.default) for endpoint in value), key
+        control("selectbox", "Preset").select(custom["id"])
+        control("button", "Load preset").click()
+        run()
+        assert tuple(control("slider", "Zoom (%)").value) == (105, 118)
+        control("button", "Delete preset").click()
+        run()
+        assert all(r["builtin"] for r in transform_presets.records())
+
+        control("radio", "Video source").set_value("Google Drive folder")
+        run()
+        control("text_input", "Video folder link or ID").set_value("source")
+        run()
+        entries = [{"id": "v", "path": "nested/video.mp4", "name": "video.mp4", "size": 20}]
+        with patch("integrations.drive.list_videos", return_value=entries) as listing:
+            control("button", "List videos").click()
+            run()
+            run()
+            assert listing.call_count == 1
+            assert control("selectbox", "Preview video").value == "nested/video.mp4"
+        with patch("integrations.drive.list_videos", side_effect=ValueError("offline")):
+            control("button", "List videos").click()
+            run()
+            assert at.error and control("button", "Queue transform job").disabled
+            assert not at.selectbox(key="vt_preset").disabled
+
 # A bookmarked language survives a new browser session; invalid input defaults to English.
 for requested, expected in (("zh-CN", "🎬 批量营销视频生成器"),
                             ("invalid", "🎬 Bulk Marketing Video Generator")):
@@ -132,6 +211,7 @@ for requested, expected in (("zh-CN", "🎬 批量营销视频生成器"),
     assert at.title[0].value == expected
 
 # Validate format placeholders in the real catalog, including reordered values.
+assert chinese_catalog()["Built-in presets are read-only."] == "内置预设为只读。"
 formatter = string.Formatter()
 for english, chinese in chinese_catalog().items():
     original = [field for _, field, _, _ in formatter.parse(english) if field is not None]

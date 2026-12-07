@@ -35,7 +35,8 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from posixpath import splitext
 from typing import Callable, Iterable, Optional
 
 import config
@@ -402,7 +403,7 @@ def _require_config() -> str:
 
 def root_folder_id() -> str:
     """Where this app writes: the configured folder, or an explicit override."""
-    if config.DRIVE_ROOT_FOLDER_ID:
+    if config.DRIVE_ROOT_FOLDER_ID and not getattr(_local, "override", None):
         return extract_id(config.DRIVE_ROOT_FOLDER_ID)
     return resolve_target()[1]
 
@@ -492,7 +493,7 @@ def folder_link(folder_id: str) -> str:
 
 # --------------------------------------------------------------------------- upload
 
-def unique_names(names: Iterable[str]) -> list[str]:
+def unique_names(names: Iterable[str], *, directories: Iterable[str] = ()) -> list[str]:
     """De-duplicate a list of filenames, returned parallel to the input.
 
     Google Drive happily stores twelve files called `001_Sale.mp4` in the same
@@ -508,11 +509,10 @@ def unique_names(names: Iterable[str]) -> list[str]:
     reserved up front, and all comparisons ignore case."""
     names = list(names)
     reserved = {n.lower() for n in names}
-    used: set[str] = set()
+    used = {name.lower() for name in directories}
     out: list[str] = []
     for name in names:
-        stem, dot, ext = name.rpartition(".")
-        base, suffix = (stem, f".{ext}") if dot else (name, "")
+        base, suffix = splitext(name)
         candidate, n = name, 1
         while candidate.lower() in used or (n > 1 and candidate.lower() in reserved):
             n += 1
@@ -520,6 +520,12 @@ def unique_names(names: Iterable[str]) -> list[str]:
         used.add(candidate.lower())
         out.append(candidate)
     return out
+
+
+def unique_paths(paths: Iterable[str]) -> list[str]:
+    paths = list(paths)
+    folders = {str(parent) for path in paths for parent in PurePosixPath(path).parents}
+    return unique_names(paths, directories=folders)
 
 
 # Asked for on every write and lookup. `size` is what lets a caller prove the
@@ -1181,8 +1187,12 @@ def folder_info(folder_id: str) -> dict:
 
 def list_videos(folder_id: str, recursive: bool = True,
                 max_files: Optional[int] = None,
-                kind: str = "video") -> list[dict]:
+                kind: str = "video", *, with_paths: bool = False,
+                max_depth: Optional[int] = MAX_SOURCE_DEPTH) -> list[dict]:
     """Every video file under a source folder, as [{id, name, size}].
+
+    `with_paths` adds a unique, filesystem-safe relative path for each file.
+    `max_depth=None` walks the complete folder tree.
 
     `kind="audio"` returns the music files instead — same walk, same ordering
     guarantees, different answer to "is this one of mine?".
@@ -1205,17 +1215,24 @@ def list_videos(folder_id: str, recursive: bool = True,
 
     while stack:
         current, path = stack.pop()
-        for entry in _children(current):
+        entries = _children(current)
+        if with_paths:
+            entries.sort(key=lambda entry: (entry.get("name", ""), entry.get("id", "")))
+            folder_entries = [e for e in entries if _resolved(e)[1] == FOLDER_MIME]
+            folder_names = dict(zip((e["id"] for e in folder_entries),
+                                    unique_names(safe_name(e.get("name") or e["id"]) for e in folder_entries)))
+        for entry in entries:
             entry_id, mime = _resolved(entry)
             if not entry_id:
                 continue                      # a shortcut to a deleted file
             name = entry.get("name") or entry_id
             if mime == FOLDER_MIME:
                 # Depth-capped, and a cycle of shortcuts must not loop forever.
-                if (recursive and len(path) < MAX_SOURCE_DEPTH
+                if (recursive and (max_depth is None or len(path) < max_depth)
                         and entry_id not in seen_folders):
                     seen_folders.add(entry_id)
-                    stack.append((entry_id, path + (name,)))
+                    folder = folder_names[entry["id"]] if with_paths else name
+                    stack.append((entry_id, path + (folder,)))
                 continue
             if not wanted(name, mime):
                 continue
@@ -1232,6 +1249,11 @@ def list_videos(folder_id: str, recursive: bool = True,
             f"{limit:,}-file limit. Point at a folder with just the files you "
             f"want, or raise {limit_var}."
         )
+    if with_paths:
+        paths = ["/".join(safe_name(part) for part in (*folders, name))
+                 for folders, name, _ in found]
+        for entry, relative in zip(found, unique_paths(paths)):
+            entry[2]["path"] = relative
     return [f[2] for f in found]
 
 

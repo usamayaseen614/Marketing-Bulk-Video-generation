@@ -671,9 +671,9 @@ batch in ~20–40 minutes.
 
 - **Upload limit** is set to 2 GB in the Dockerfile (`--server.maxUploadSize=2000`);
   raise it there if background ZIPs are bigger.
-- **Result ZIPs over 500 MB** are served via Streamlit's static file serving
-  (streamed from disk) instead of the in-memory download button — already wired
-  up in the image, nothing to configure.
+- **Result ZIPs over 128 MiB** download in numbered parts from the Jobs page.
+  Save all parts in one folder and open the `.001` file with 7-Zip. The complete
+  archive stays on the jobs volume until the retention period expires.
 - **Jobs, not sessions.** Batches are queued and run by a worker process, so
   closing the tab, sleeping the laptop or losing the websocket no longer kills a
   render. Reopen the **Jobs** page from any browser to see live progress.

@@ -7,7 +7,6 @@ workspace.py, which the headless worker imports.
 
 from __future__ import annotations
 
-import shutil
 import time
 import uuid
 from pathlib import Path
@@ -19,16 +18,9 @@ from streamlit import config as st_config
 
 import config
 
-# When static serving is enabled (production/Docker), oversized ZIPs are
-# published here and streamed from disk by Tornado instead of being buffered in
-# Python memory by st.download_button.
-#
-# The path itself lives in config so the headless worker can clean these up
-# when it purges the job they belong to — it cannot import this module.
+# Older workers/UI releases moved oversized result ZIPs here.
 STATIC_DOWNLOADS = config.STATIC_DOWNLOADS
-
-# Above this size the ZIP is not loaded into memory for the download button.
-MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024 * 1024
+MAX_DOWNLOAD_BYTES = 128 * 1024 * 1024
 
 
 def get_session_id() -> str:
@@ -187,46 +179,29 @@ def offer_file_download(path: Path, slug: str, label: str,
 
 
 def offer_zip_download(zip_path: Path, slug: str, label: str = "⬇️ Download all videos (ZIP)") -> None:
-    """Download control for a finished batch.
-
-    st.download_button buffers the whole file in memory per click, which is too
-    risky for multi-GB batches — above the threshold the ZIP is published under
-    ./static and streamed from disk by Tornado instead."""
-    label = t(label)
+    """Offer a ZIP in bounded reads. Split volumes can be opened with 7-Zip."""
     zip_path = Path(zip_path)
-    if not zip_path.is_file():
-        return
     size = zip_path.stat().st_size
-    size_mb = size / 1024 / 1024
-
-    if size <= MAX_DOWNLOAD_BYTES:
-        # Gated, so a ZIP is never read (or re-offered to the browser) until
-        # it is actually wanted — see offer_file_download.
-        state_key = f"want_zip_{slug}"
-        if not st.session_state.get(state_key):
-            if st.button(t("{0} ({1:.1f} MB)", t(label), size_mb), key=f"askzip_{slug}",
-                         type="primary"):
-                st.session_state[state_key] = True
-                st.rerun()
-            return
-        st.download_button(
-            t(label),
-            data=zip_path.read_bytes(),
-            file_name=zip_path.name,
-            mime="application/zip",
-            type="primary",
-            key=f"dlzip_{slug}",
-        )
+    label = t(label)
+    if not st.session_state.get(f"want_zip_{slug}"):
+        if st.button(t("{0} ({1:.1f} MB)", label, size / 1024**2),
+                     key=f"askzip_{slug}", type="primary"):
+            st.session_state[f"want_zip_{slug}"] = True
+            st.rerun()
         return
 
-    if static_serving_enabled():
-        dest = STATIC_DOWNLOADS / slug / zip_path.name
-        if zip_path != dest:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(zip_path), dest)
-        st.caption(t("ZIP size: {0:.1f} MB", size_mb))
-        st.markdown(t("### [{0}](/app/static/downloads/{1}/{2})", t(label), slug, dest.name))
-    else:
-        st.info(
-            t("The ZIP is too large to stream through the browser reliably. Grab it directly from disk:\n\n`{0}`", zip_path)
-        )
+    filename = zip_path.name
+    offset = 0
+    parts = (size + MAX_DOWNLOAD_BYTES - 1) // MAX_DOWNLOAD_BYTES
+    if parts > 1:
+        st.caption(t("Download all {0} parts into one folder, then open the .001 file with 7-Zip.", parts))
+        part = st.number_input(t("ZIP part"), 1, parts, key=f"zip_part_{slug}")
+        offset = (part - 1) * MAX_DOWNLOAD_BYTES
+        filename += f".{part:03d}"
+
+    with zip_path.open("rb") as archive:
+        archive.seek(offset)
+        data = archive.read(MAX_DOWNLOAD_BYTES)
+    st.download_button(label, data=data, file_name=filename, key=f"dlzip_{slug}",
+                       mime="application/octet-stream" if parts > 1 else "application/zip",
+                       type="primary")

@@ -40,6 +40,7 @@ import config
 
 # ---- job kinds
 KIND_RENDER = "render"
+KIND_TRANSFORM = "transform"
 KIND_SCRAPE = "scrape"
 KIND_CAPTIONS = "captions"
 # One submit that chains scrape -> clip choice -> captions -> render -> upload.
@@ -955,7 +956,7 @@ def outputs_published(job: dict, result: Optional[dict]) -> tuple[bool, str]:
 # reads render_manifest.xlsx back as result["sheet_path"], and they weigh
 # nothing against the hundreds of GB the purge reclaims. The retention reaper
 # takes them in the end anyway.
-_KEEP_AFTER_PURGE = {"render_manifest.xlsx", "render_log.txt",
+_KEEP_AFTER_PURGE = {"render_manifest.xlsx", "render_log.txt", "transform_log.csv",
                      "batch_sheet.xlsx", "metadata.xlsx"}
 _KEEP_SUFFIX = "_manifest.xlsx"          # batch_NN_manifest.xlsx, one per folder
 # So that a pathological file cannot defeat the purge by being named like a
@@ -1003,9 +1004,7 @@ def cleanup_job_dir(job_id: str, keep_outputs: bool = False) -> None:
                 pass
             child.unlink(missing_ok=True)
 
-    # The Jobs page MOVES a result ZIP over 5 GB out of the job folder so
-    # Tornado can stream it. That copy lives outside JOBS_ROOT where no reaper
-    # has ever looked, so it has to travel with the job it belongs to.
+    # Older jobs may have moved their ZIP out of the job directory.
     shutil.rmtree(config.STATIC_DOWNLOADS / job_id, ignore_errors=True)
 
 

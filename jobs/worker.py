@@ -74,6 +74,9 @@ def _get_runner(kind: str) -> Callable[[dict], dict]:
     if kind == store.KIND_RENDER:
         from jobs.runners import render
         return render.run
+    if kind == store.KIND_TRANSFORM:
+        from jobs.runners import transform
+        return transform.run
     if kind == store.KIND_SCRAPE:
         from jobs.runners import scrape
         return scrape.run
@@ -111,6 +114,8 @@ def run_job(job: dict) -> None:
         with _Heartbeat(job_id):
             runner = _get_runner(job["kind"])
             result = runner(job)
+            if job["kind"] == store.KIND_TRANSFORM and result.get("error"):
+                status, error = store.STATUS_FAILED, result["error"]
     except Exception as exc:  # noqa: BLE001 — one bad job must not stop the worker
         logger.exception("Job %s failed", job_id)
         status = store.STATUS_FAILED
@@ -172,13 +177,6 @@ def main(argv: Optional[list[str]] = None) -> int:
             signal.signal(sig, _signal)
         except (ValueError, OSError):  # not the main thread / unsupported
             pass
-
-    # Anything left `running` from a previous process is dead by definition —
-    # this process is the only worker. Recover it before claiming new work.
-    recovered = store.requeue_stale_jobs(stale_seconds=0)
-    if recovered:
-        logger.info("Requeued %d job(s) abandoned by a previous worker: %s",
-                    len(recovered), ", ".join(recovered))
 
     last_reap = 0.0
     while not stop.is_set():

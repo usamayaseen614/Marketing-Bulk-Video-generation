@@ -87,8 +87,7 @@ COPY tools/ tools/
 # Toolbar settings (hides the Deploy button and options menu).
 COPY .streamlit/ .streamlit/
 COPY supervisord.conf /etc/supervisor/conf.d/app.conf
-# Streamlit's static serving requires ./static to exist at startup; large
-# result ZIPs are streamed from here (see ui_common.offer_zip_download).
+# Streamlit's static serving requires ./static to exist at startup.
 RUN mkdir -p static
 
 # Fail the BUILD if anything the worker needs is missing from the image.
@@ -101,9 +100,9 @@ RUN mkdir -p static
 RUN python -c "\
 import importlib, sys; \
 mods = ['config','workspace','presets','results','batching','packing','video_generator', \
-        'text_grids', \
+        'text_grids','video_transform','transform_assets','transform_excel','transform_presets', \
         'preview_editor','jobs.store','jobs.worker','jobs.runners.render', \
-        'jobs.runners.scrape','jobs.runners.captions','integrations.drive', \
+        'jobs.runners.transform','jobs.runners.scrape','jobs.runners.captions','integrations.drive', \
         'integrations.mailer','captions.naming','captions.pool', \
         'captions.assign','scrapers.tiktok','tools.zip_drive_tk', \
         'jobs.runners.voice','speech.beats','speech.pool','speech.synth']; \
