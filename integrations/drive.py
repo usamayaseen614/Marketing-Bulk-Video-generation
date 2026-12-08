@@ -1114,8 +1114,13 @@ def _looks_like_image(name: str, mime: str) -> bool:
 # What a source folder is being read FOR. They differ only in which files
 # count, so everything downstream takes this rather than growing a parallel set
 # of audio/image functions.
+SOCIAL_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+SOUNDTRACK_SUFFIXES = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".mp4", ".mov", ".mkv", ".webm", ".m4v"}
+
 _WANTED = {"video": _looks_like_video, "audio": _looks_like_audio,
-           "image": _looks_like_image}
+           "image": _looks_like_image,
+           "social_image": lambda name, mime: Path(name).suffix.lower() in SOCIAL_IMAGE_SUFFIXES,
+           "soundtrack": lambda name, mime: Path(name).suffix.lower() in SOUNDTRACK_SUFFIXES}
 
 
 def _children(folder_id: str) -> list[dict]:
@@ -1202,10 +1207,10 @@ def list_videos(folder_id: str, recursive: bool = True,
     job has to rebuild the identical list or it would download the same clip
     again under a different name."""
     root = folder_info(folder_id)["id"]
-    limit_var = ("BVG_DRIVE_MAX_SOURCE_IMAGES" if kind == "image"
+    limit_var = ("BVG_DRIVE_MAX_SOURCE_IMAGES" if kind in ("image", "social_image")
                  else "BVG_DRIVE_MAX_SOURCE_FILES")
     limit = max_files if max_files is not None else (
-        config.DRIVE_MAX_SOURCE_IMAGES if kind == "image"
+        config.DRIVE_MAX_SOURCE_IMAGES if kind in ("image", "social_image")
         else config.DRIVE_MAX_SOURCE_FILES)
     wanted = _WANTED[kind]
 

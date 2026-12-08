@@ -61,6 +61,7 @@ def language_header() -> None:
         ("pages/2_Scraper.py", "Scraper", "🎵"),
         ("pages/3_Setup.py", "Setup", "🔧"),
         ("pages/4_Video_Transform.py", "Video Transform", "🎞️"),
+        ("pages/5_Social_Post_Video.py", "Social Post Generator", "💬"),
     ):
         st.sidebar.page_link(page, label=t(label), icon=icon)
 

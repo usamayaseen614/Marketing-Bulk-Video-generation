@@ -41,6 +41,7 @@ import config
 # ---- job kinds
 KIND_RENDER = "render"
 KIND_TRANSFORM = "transform"
+KIND_SOCIAL_POST = "social_post"
 KIND_SCRAPE = "scrape"
 KIND_CAPTIONS = "captions"
 # One submit that chains scrape -> clip choice -> captions -> render -> upload.
@@ -386,14 +387,29 @@ def cancel_job(job_id: str) -> bool:
             (STATUS_CANCELLED, time.time(), job_id, STATUS_QUEUED),
         )
         cancelled = cur.rowcount > 0
-    # The one terminal transition that never reaches worker.run_job, which is
-    # why nothing has ever cleaned up after it. A queued job produced nothing
-    # here — its folder is pure staged upload, a promo video plus an extracted
-    # background ZIP, often gigabytes — and claim_next_job only ever takes
-    # `queued`, so there is nothing left to resume.
-    if cancelled:
+    # Social post batches can resume from their staged inputs after cancellation.
+    if cancelled and get_job(job_id)["kind"] != KIND_SOCIAL_POST:
         cleanup_job_dir(job_id)
     return cancelled
+
+
+def resume_social_post(job_id: str) -> bool:
+    """Retry unfinished rows against the original staged inputs and saved account assignments."""
+    if not assets_dir(job_id).is_dir():
+        return False
+    with _conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        changed = conn.execute(
+            "UPDATE jobs SET status=?, attempts=0, stage='', started_at=NULL, finished_at=NULL, "
+            "heartbeat_at=NULL, error=NULL, result_json=NULL WHERE id=? AND kind=? AND status IN (?,?)",
+            (STATUS_QUEUED, job_id, KIND_SOCIAL_POST, STATUS_FAILED, STATUS_CANCELLED),
+        ).rowcount
+        if changed:
+            conn.execute("UPDATE job_items SET render_status=?, render_attempts=0, render_error=NULL "
+                         "WHERE job_id=? AND render_status=?", (ITEM_PENDING, job_id, ITEM_FAILED))
+            (job_dir(job_id) / "cancel_requested").unlink(missing_ok=True)
+        conn.commit()
+    return bool(changed)
 
 
 def requeue_stale_jobs(stale_seconds: Optional[float] = None,
@@ -411,7 +427,7 @@ def requeue_stale_jobs(stale_seconds: Optional[float] = None,
         conn.execute("BEGIN IMMEDIATE")
         try:
             rows = conn.execute(
-                "SELECT id, attempts FROM jobs WHERE status=? "
+                "SELECT id, kind, attempts FROM jobs WHERE status=? "
                 "AND COALESCE(heartbeat_at, started_at, created_at) < ?",
                 (STATUS_RUNNING, cutoff),
             ).fetchall()
@@ -424,7 +440,8 @@ def requeue_stale_jobs(stale_seconds: Optional[float] = None,
                          "stopped responding each time.",
                          time.time(), row["id"]),
                     )
-                    abandoned.append(row["id"])
+                    if row["kind"] != KIND_SOCIAL_POST:
+                        abandoned.append(row["id"])
                 else:
                     conn.execute("UPDATE jobs SET status=? WHERE id=?",
                                  (STATUS_QUEUED, row["id"]))
@@ -956,7 +973,7 @@ def outputs_published(job: dict, result: Optional[dict]) -> tuple[bool, str]:
 # reads render_manifest.xlsx back as result["sheet_path"], and they weigh
 # nothing against the hundreds of GB the purge reclaims. The retention reaper
 # takes them in the end anyway.
-_KEEP_AFTER_PURGE = {"render_manifest.xlsx", "render_log.txt", "transform_log.csv",
+_KEEP_AFTER_PURGE = {"render_manifest.xlsx", "render_log.txt", "transform_log.csv", "manifest.csv",
                      "batch_sheet.xlsx", "metadata.xlsx"}
 _KEEP_SUFFIX = "_manifest.xlsx"          # batch_NN_manifest.xlsx, one per folder
 # So that a pathological file cannot defeat the purge by being named like a

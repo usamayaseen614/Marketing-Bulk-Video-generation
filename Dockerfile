@@ -11,7 +11,7 @@
 FROM python:3.12-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core supervisor \
+    && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-liberation fonts-noto-color-emoji supervisor \
        espeak-ng \
     && rm -rf /var/lib/apt/lists/*
 
@@ -26,7 +26,10 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 
         "torch>=2.5"
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+RUN pip install --no-cache-dir -r requirements.txt \
+    && playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
 
 # Bake the Kokoro voice model into the image. Fetching it on first use would
 # mean a 16,000-video job racing sixteen render threads for the same file, and
@@ -101,6 +104,8 @@ RUN python -c "\
 import importlib, sys; \
 mods = ['config','workspace','presets','results','batching','packing','video_generator', \
         'text_grids','video_transform','transform_assets','transform_excel','transform_presets', \
+        'social_post_accounts','social_post_assets','social_post_excel','social_post_plan', \
+        'social_post_presets','social_post_renderer','jobs.runners.social_post', \
         'preview_editor','jobs.store','jobs.worker','jobs.runners.render', \
         'jobs.runners.transform','jobs.runners.scrape','jobs.runners.captions','integrations.drive', \
         'integrations.mailer','captions.naming','captions.pool', \

@@ -25,6 +25,7 @@ env/
 !.env.example
 
 # Temporary / scratch files
+temp/
 _tmp_*.py
 *.tmp
 *.log
@@ -36,6 +37,7 @@ generated_videos/
 
 # Background job storage (records, staged assets, rendered videos)
 _jobs/
+/social_accounts/
 
 # Service-account keys — the VM uses ADC, but a local key may be mounted
 *-key.json

@@ -12,6 +12,8 @@ docker-compose.yml
 
 # Local job storage — never bake a developer's jobs into the image
 _jobs/
+social_accounts/
+temp/
 .env
 *-key.json
 service-account*.json

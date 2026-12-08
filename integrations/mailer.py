@@ -272,6 +272,20 @@ def send_job_notification(job: dict, status: str, result: Optional[dict],
     label = job.get("label") or job["id"]
     kind = job.get("kind")
 
+    if kind == store.KIND_SOCIAL_POST:
+        manifest = Path(result["log_path"]) if result.get("log_path") else None
+        lines = [label]
+        if "total" in result:
+            lines.append(f"{result['rendered']} of {result['total']} posts rendered.")
+        if result.get("drive_link"):
+            lines.append(result["drive_link"])
+        if result.get("zip_path"):
+            lines.append("Download the available outputs as a ZIP from the Jobs page.")
+        if error:
+            lines.append(error)
+        return send(f"Social post batch {status}: {label}", "\n".join(lines), to=_recipients(job),
+                    attachments=[manifest] if manifest and manifest.is_file() else [])
+
     if status == store.STATUS_SUCCEEDED:
         if kind in (store.KIND_RENDER, store.KIND_PIPELINE):
             failed = result.get("failed") or 0

@@ -3,6 +3,7 @@ streamlit>=1.55
 pandas>=2.0
 openpyxl>=3.1
 Pillow>=10.0
+playwright>=1.55
 imageio-ffmpeg>=0.4.9
 
 # --- automation layer (background jobs, Drive, captions, scraping)

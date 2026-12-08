@@ -74,6 +74,9 @@ def _get_runner(kind: str) -> Callable[[dict], dict]:
     if kind == store.KIND_RENDER:
         from jobs.runners import render
         return render.run
+    if kind == store.KIND_SOCIAL_POST:
+        from jobs.runners import social_post
+        return social_post.run
     if kind == store.KIND_TRANSFORM:
         from jobs.runners import transform
         return transform.run
@@ -114,7 +117,9 @@ def run_job(job: dict) -> None:
         with _Heartbeat(job_id):
             runner = _get_runner(job["kind"])
             result = runner(job)
-            if job["kind"] == store.KIND_TRANSFORM and result.get("error"):
+            if job["kind"] == store.KIND_SOCIAL_POST and result.get("cancelled"):
+                status = store.STATUS_CANCELLED
+            elif job["kind"] in (store.KIND_TRANSFORM, store.KIND_SOCIAL_POST) and result.get("error"):
                 status, error = store.STATUS_FAILED, result["error"]
     except Exception as exc:  # noqa: BLE001 — one bad job must not stop the worker
         logger.exception("Job %s failed", job_id)
@@ -134,6 +139,9 @@ def run_job(job: dict) -> None:
     # This must stay AFTER _notify: the notification reads result["sheet_path"]
     # straight off disk to attach it. _KEEP_AFTER_PURGE retains that file
     # anyway, but the ordering should not be the thing that is relied on.
+    if job["kind"] == store.KIND_SOCIAL_POST and status != store.STATUS_SUCCEEDED:
+        # The Jobs page can retry these rows until the normal retention deadline.
+        return
     published, reason = store.outputs_published(job, result)
     try:
         store.cleanup_job_dir(job_id, keep_outputs=not published)

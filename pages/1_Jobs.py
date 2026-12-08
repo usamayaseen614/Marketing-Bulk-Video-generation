@@ -109,8 +109,11 @@ def render_progress(job: dict) -> None:
                     if remaining and stage.startswith("uploading") else None)
             if rate:
                 per_min = rate * 60
-                text += (t(" · {0:.0f} videos/min", per_min) if per_min >= 10
-                         else t(" · {0:.1f} videos/min", per_min))
+                if job["kind"] == store.KIND_SOCIAL_POST:
+                    text += t(" · {0} posts/min", format(per_min, ".0f" if per_min >= 10 else ".1f"))
+                else:
+                    text += (t(" · {0:.0f} videos/min", per_min) if per_min >= 10
+                             else t(" · {0:.1f} videos/min", per_min))
                 text += t(" · about {0} left", ui_common.human_duration(remaining / rate))
             st.progress(min(1.0, counts["uploaded"] / total), text=t(text))
     match = _STAGE_COUNT.search(stage)
@@ -249,6 +252,7 @@ def render_job(job: dict, expanded: bool = False) -> None:
     label = job.get("label") or job["id"]
     kind = t({store.KIND_RENDER: "Render",
             store.KIND_TRANSFORM: "Video Transform",
+            store.KIND_SOCIAL_POST: "Social Post Generator",
             store.KIND_SCRAPE: "Scrape",
             store.KIND_CAPTIONS: "Caption pool",
             store.KIND_PIPELINE: "Full run"}.get(job["kind"], job["kind"]))
@@ -267,7 +271,7 @@ def render_job(job: dict, expanded: bool = False) -> None:
             meta[2].metric(t("Captions"), f"{res.get('captions', 0):,}")
             meta[3].metric(t("Combinations"), f"{res.get('combinations', 0):,}")
         else:
-            meta[2].metric(t("Videos"), counts["total"] or "—")
+            meta[2].metric(t("Posts" if job["kind"] == store.KIND_SOCIAL_POST else "Videos"), counts["total"] or "—")
             meta[3].metric(t("Failed"), counts["render_failed"] or 0)
 
         if job["status"] in ACTIVE:
@@ -280,9 +284,23 @@ def render_job(job: dict, expanded: bool = False) -> None:
                 else:
                     st.warning(t("Too late — it already started."))
 
+        if (job["kind"] == store.KIND_SOCIAL_POST and job["status"] in (store.STATUS_FAILED, store.STATUS_CANCELLED)
+                and store.assets_dir(job["id"]).is_dir()):
+            if st.button(t("Resume unfinished posts"), key=f"resume_{job['id']}"):
+                if store.resume_social_post(job["id"]):
+                    st.rerun()
+
+        if job["kind"] == store.KIND_SOCIAL_POST and job["status"] == store.STATUS_RUNNING:
+            marker = store.job_dir(job["id"]) / "cancel_requested"
+            if st.button(t("Stop after current item"), key=f"stop_{job['id']}", disabled=marker.exists()):
+                marker.touch()
+                st.rerun()
+
         result = job.get("result") or {}
         if job.get("error"):
-            if job["kind"] == store.KIND_TRANSFORM and result and not result.get("upload_failures"):
+            if job["kind"] == store.KIND_SOCIAL_POST and result and not result.get("upload_failures"):
+                st.error(t("{0} posts failed to render.", result["failed"]))
+            elif job["kind"] == store.KIND_TRANSFORM and result and not result.get("upload_failures"):
                 st.error(t("{0} render failures, {1} upload failures.", result["failed"], result["upload_failed"]))
             else:
                 st.error(t(job["error"]))
@@ -314,6 +332,8 @@ def render_job(job: dict, expanded: bool = False) -> None:
                     "unzip and drag the slot folders straight into the "
                     "generator's sidebar.")
                 )
+            elif job["kind"] == store.KIND_SOCIAL_POST:
+                label = "Download social post outputs (ZIP)"
             else:
                 label = "⬇️ Download all videos (ZIP)"
             ui_common.offer_zip_download(Path(zip_path), slug=job["id"], label=label)
@@ -375,6 +395,10 @@ def render_job(job: dict, expanded: bool = False) -> None:
             log = store.job_dir(job["id"]) / "transform_log.csv"
             ui_common.offer_file_download(log, f"transform_log_{job['id']}",
                                           "Download transform log", mime="text/csv")
+
+        if job["kind"] == store.KIND_SOCIAL_POST and result.get("log_path"):
+            ui_common.offer_file_download(Path(result["log_path"]), f"social_manifest_{job['id']}",
+                                          "Download post manifest", mime="text/csv")
 
         # ---- per-row detail
         items = store.list_items(job["id"], stage=stage_for(job))
