@@ -83,9 +83,19 @@ def test_sheet_and_template():
     assert excel.read_sheet(data) == [dict(post="A\nB", comment2="second", _row=2),
                                       dict(post="C", comment1="first", _row=4)]
     full = excel.template()
-    assert tuple(next(load_workbook(BytesIO(full), read_only=True).active.values)) == excel.COLUMNS
-    items = planned(excel.read_sheet(full))
-    assert [i["meta"]["platform"] for i in items] == ["x", "reddit"]
+    book = load_workbook(BytesIO(full), read_only=True)
+    try:
+        assert book.sheetnames == ["Posts", "Guide"]
+        post_rows = list(book["Posts"].values)
+        assert post_rows == [excel.COLUMNS]
+        guide_rows = list(book["Guide"].values)
+        assert guide_rows[0] == ("Column / 列", "Description & Values / 说明与取值", "Example / 示例")
+        guide_cols = {r[0] for r in guide_rows[1:]}
+        assert set(excel.COLUMNS).issubset(guide_cols)
+        assert all(r[1] and r[2] for r in guide_rows[1:])
+    finally:
+        book.close()
+    assert excel.read_sheet(full) == []
     row = excel.read_sheet(sheet([["post", "post views", "comment1_time"], ["text", 1200.0, time(10, 57)]]))[0]
     assert row["post_views"] == "1200" and row["comment1_time"] == "10:57 AM"
     ratio = sheet([["post", "post_handle", "orientation", "duration"],
@@ -108,9 +118,22 @@ def test_accounts_import_and_snapshot(db):
     images = SocialAssets.files([upload("avatar.png", png_bytes("red"))])
     assert p.import_table(b"display_name,handle,avatar_file,verified,group\nOne,one,avatar.png,yes,team",
                           "pool.csv", images) == 1
-    assert p.import_table(account_template(), "pool.xlsx", images) == 1
+    acct_tpl = account_template()
+    acct_book = load_workbook(BytesIO(acct_tpl), read_only=True)
+    try:
+        assert acct_book.sheetnames == ["Accounts", "Guide"]
+        assert list(acct_book["Accounts"].values) == [("display_name", "handle", "avatar_file", "verified", "group")]
+        acct_guide = list(acct_book["Guide"].values)
+        assert acct_guide[0] == ("Column / 列", "Description & Values / 说明与取值", "Example / 示例")
+        assert {r[0] for r in acct_guide[1:]} == {"display_name", "handle", "avatar_file", "verified", "group"}
+    finally:
+        acct_book.close()
+    assert p.import_table(acct_tpl, "pool.xlsx", images) == 0
+    populated_accounts = sheet([["display_name", "handle", "avatar_file", "verified", "group"],
+                                ["Post Author", "post_author", "", "no", "default"]])
+    assert p.import_table(populated_accounts, "pool.xlsx", images) == 1
     with pytest.raises(ValueError, match="Duplicate handle"):
-        p.import_table(account_template(), "pool.xlsx", images)
+        p.import_table(populated_accounts, "pool.xlsx", images)
     people = p.records()
     assert len(people) == 3 and p.records("team")[0]["verified"]
     options, assets = plan.defaults(), pools()
@@ -451,7 +474,15 @@ def test_ui_preview_presets_and_submit(db, monkeypatch):
     at.button(key="switch_language").click().run()
     assert at.title[0].value == "批量社交帖子截图与视频生成器"
     assert at.button(key="sp_submit").label == "提交帖子生成任务"
-    at.file_uploader(key="sp_sheet").set_value(("posts.xlsx", excel.template(), "application/octet-stream"))
+    sample_posts = excel.workbook("Posts", excel.COLUMNS, [
+        dict(excel.SAMPLE, platform="x", post_views="98.9K", post_likes="32000-38900",
+             post_time="10:57 AM · Aug 21, 2026", publish_title="Childhood keepsakes",
+             publish_tags="#nostalgia #plushies"),
+        dict(post="Which keepsake has traveled the farthest with you?", platform="reddit",
+             subreddit="nostalgia", post_name="Post Author", post_handle="post_author",
+             orientation="landscape", theme="light", post_title="A question for collectors"),
+    ])
+    at.file_uploader(key="sp_sheet").set_value(("posts.xlsx", sample_posts, "application/octet-stream"))
     at.selectbox(key="sp_options_initial_mode").select("both").run()
     assert not at.exception and not at.error and not at.warning
     at.slider(key="sp_options_initial_scale").set_value(75)

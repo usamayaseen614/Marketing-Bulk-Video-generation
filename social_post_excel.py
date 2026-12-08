@@ -86,13 +86,16 @@ def read_sheet(data, filename="posts.xlsx"):
     return [row for row in read_table(data, filename, COLUMNS, ("post",)) if row.get("post")]
 
 
-def workbook(title, columns, rows, hints=None):
+def workbook(title, columns, rows, hints=None, guide_rows=None, text_columns=()):
     book = Workbook()
     sheet = book.active
     sheet.title = title
     sheet.append(list(columns))
     for row in rows:
         sheet.append([row.get(k.replace(" ", "")) for k in columns])
+    for col_name in text_columns:
+        if col_name in columns:
+            sheet.column_dimensions[get_column_letter(columns.index(col_name) + 1)].number_format = "@"
     for cell in sheet[1]:
         if hints and cell.value in hints:
             cell.comment = Comment(hints[cell.value], "Social Post Generator")
@@ -105,9 +108,154 @@ def workbook(title, columns, rows, hints=None):
             cell.alignment = Alignment(vertical="top", wrap_text=True)
         sheet.row_dimensions[row[0].row].height = 54
     sheet.freeze_panes = "B2"
+    sheet.auto_filter.ref = sheet.dimensions
+    if guide_rows:
+        guide = book.create_sheet("Guide")
+        guide.append(["Column / 列", "Description & Values / 说明与取值", "Example / 示例"])
+        for entry in guide_rows:
+            guide.append(list(entry))
+        for cell in guide[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="31475E")
+        for row in guide.iter_rows(min_row=2):
+            for cell in row:
+                cell.alignment = Alignment(vertical="top", wrap_text=True)
+        guide.freeze_panes = "A2"
+        guide.column_dimensions["A"].width = 28
+        guide.column_dimensions["B"].width = 64
+        guide.column_dimensions["C"].width = 44
     out = BytesIO()
     book.save(out)
     return out.getvalue()
+
+
+_POST_GUIDE_DETAILS = {
+    "post": (
+        "Required. Main post text body / 必填，帖子正文内容",
+        SAMPLE["post"],
+    ),
+    "comment 1": (
+        "Optional first comment. Leave blank to hide / 可选，第 1 条评论；留空则不显示",
+        SAMPLE["comment1"],
+    ),
+    "comment 2": (
+        "Optional second comment. Leave blank to hide / 可选，第 2 条评论；留空则不显示",
+        SAMPLE["comment2"],
+    ),
+    "platform": (
+        "x, instagram, or reddit (blank = page setting) / 平台：x、instagram、reddit（留空使用页面设置）",
+        "x",
+    ),
+    "theme": (
+        "dark or light (blank = page setting) / 主题：dark（暗黑）或 light（浅色）",
+        "dark",
+    ),
+    "orientation": (
+        "Video orientation: portrait, landscape, 9:16, or 16:9 / 视频方向：portrait / landscape / 9:16 / 16:9",
+        "portrait",
+    ),
+    "subreddit": (
+        "Reddit community name without r/ prefix (Reddit only) / Reddit 子版块名（不含 r/ 前缀，仅 Reddit 生效）",
+        "nostalgia",
+    ),
+    "post_title": (
+        "Optional bold post title (Reddit only; blank = body only) / 可选加粗标题（仅 Reddit 生效，留空仅显示正文）",
+        "What do you remember about your first teddy bear?",
+    ),
+    "post_image": (
+        "Instagram photo filename from post image pool (blank = pool/text card) / Instagram 配图文件名（留空用图池或纯文卡片）",
+        "teddy_bear.jpg",
+    ),
+    "duration": (
+        "Video duration in seconds (blank = page setting) / 视频时长（秒，留空使用页面设置）",
+        "6.5",
+    ),
+    "bgm_file": (
+        "Audio or video filename from soundtrack pool / 背景音乐文件名（支持音频或视频自动抽音轨）",
+        "viral_track.mp3",
+    ),
+    "output_name": (
+        "Optional custom output filename stem (without extension) / 可选自定义输出文件名（不含后缀）",
+        "plushie_post_01",
+    ),
+    "publish_title": (
+        "Optional publishing title passed through to manifest.csv / 可选发布标题，透传记录至 manifest.csv",
+        "Childhood keepsakes",
+    ),
+    "publish_tags": (
+        "Optional publishing hashtags passed through to manifest.csv / 可选发布标签，透传记录至 manifest.csv",
+        "#nostalgia #plushies",
+    ),
+}
+
+_SLOT_LABELS = {
+    "post": ("Post author", "发帖人"),
+    "comment1": ("Comment 1 author", "评论 1 作者"),
+    "comment2": ("Comment 2 author", "评论 2 作者"),
+}
+
+_METRIC_GUIDE = {
+    "post_views": ("Post views count (number, shorthand, or min-max range) / 帖子浏览量（整数、简写或范围）", "98.9K"),
+    "post_likes": ("Post likes/upvotes count (number, shorthand, or range) / 帖子点赞数（整数、简写或范围）", "32000-38900"),
+    "post_comments": ("Post comments/replies count / 帖子评论数（整数、简写或范围）", "4.6K"),
+    "post_reposts": ("Post reposts count (X / IG) / 帖子转发数（整数、简写或范围）", "910"),
+    "post_bookmarks": ("Post bookmarks count (X) / 帖子收藏数（整数、简写或范围）", "3.2K"),
+    "comment1_likes": ("Comment 1 likes/upvotes count / 评论 1 点赞数（整数、简写或范围）", "100-1800"),
+    "comment2_likes": ("Comment 2 likes/upvotes count / 评论 2 点赞数（整数、简写或范围）", "50-900"),
+    "comment1_replies": ("Comment 1 replies count (X) / 评论 1 回复数（整数、简写或范围）", "3-50"),
+    "comment2_replies": ("Comment 2 replies count (X) / 评论 2 回复数（整数、简写或范围）", "0-30"),
+}
+
+
+def _guide_entry(column):
+    if column in _POST_GUIDE_DETAILS:
+        return (column, *_POST_GUIDE_DETAILS[column])
+    if column in _METRIC_GUIDE:
+        return (column, *_METRIC_GUIDE[column])
+    for slot, (en_role, zh_role) in _SLOT_LABELS.items():
+        if column == f"{slot}_account":
+            return (
+                column,
+                f"{en_role}: account pool ID, handle, or display name (case-insensitive) / {zh_role}：账号池 ID、Handle 或昵称（忽略大小写）",
+                "post_author" if slot == "post" else f"{slot}_user",
+            )
+        if column == f"{slot}_name":
+            return (
+                column,
+                f"{en_role}: override display name / {zh_role}：覆盖显示昵称",
+                SAMPLE.get(f"{slot}_name", "Reader"),
+            )
+        if column == f"{slot}_handle":
+            return (
+                column,
+                f"{en_role}: override handle/UID (without @ or u/) / {zh_role}：覆盖账号 Handle（无需带 @ 或 u/）",
+                SAMPLE.get(f"{slot}_handle", "reader_handle"),
+            )
+        if column == f"{slot}_avatar":
+            return (
+                column,
+                f"{en_role}: filename in avatar image pool (full relative path if duplicated) / {zh_role}：头像池中的文件名（重名时填相对路径）",
+                f"{slot}_avatar.jpg",
+            )
+        if column == f"{slot}_verified":
+            return (
+                column,
+                f"{en_role}: verified blue badge (yes/no, true/false, 1/0) / {zh_role}：是否显示蓝标认证（yes/no、true/false、1/0）",
+                "yes" if slot == "post" else "no",
+            )
+        if column == f"{slot}_time":
+            if slot == "post":
+                return (
+                    column,
+                    "Post publish time: fixed text, date/date range, or relative time / 帖子发布时间：固定文本、日期/日期范围或相对时间",
+                    "10:57 AM · Aug 21, 2026  /  2026-08-01..2026-08-21  /  4h",
+                )
+            return (
+                column,
+                f"{en_role}: relative time or range (e.g. 7m, 2h, 1h-3h) / {zh_role}：相对时间或范围（如 7m、2h、1h-3h）",
+                "7m" if slot == "comment1" else "1h-3h",
+            )
+    return (column, "Optional override / 可选覆盖参数", "")
 
 
 def template():
@@ -120,9 +268,22 @@ def template():
                  orientation="portrait, landscape, 9:16, or 16:9", duration="Video length in seconds.",
                  post_image="Instagram photo filename. Leave blank to use the image pool or a text card.",
                  bgm_file="Audio or video filename from the soundtrack pool.")
-    return workbook("Posts", COLUMNS, [dict(SAMPLE, platform="x", post_views="98.9K",
-                    post_likes="32000-38900", post_time="10:57 AM · Aug 21, 2026",
-                    publish_title="Childhood keepsakes", publish_tags="#nostalgia #plushies"),
-                    dict(post="Which keepsake has traveled the farthest with you?", platform="reddit",
-                         subreddit="nostalgia", post_name="Post Author", post_handle="post_author",
-                         orientation="landscape", theme="light", post_title="A question for collectors")], hints)
+    guide_rows = [_guide_entry(col) for col in COLUMNS]
+    guide_rows.extend([
+        (
+            "Blank / 留空",
+            "Leave optional columns blank to use the page settings and active account pool / 可选列留空即自动使用页面配置与所选账号池",
+            "Minimal 3 columns: post, comment 1, comment 2",
+        ),
+        (
+            "Numeric range / 数值范围",
+            "Engagement counts accept whole numbers, K/M/B shorthand, or min-max ranges / 互动数支持整数、K/M/B 简写或 min-max 区间",
+            "38.9K  /  10000-50000",
+        ),
+        (
+            "Time range / 时间范围",
+            "Use .. for date ranges and - for relative time ranges / 日期范围用 .. 连接，相对时间范围用 - 连接",
+            "2026-08-01..2026-08-21  /  15m-2h",
+        ),
+    ])
+    return workbook("Posts", COLUMNS, [], hints, guide_rows=guide_rows, text_columns=("orientation",))

@@ -122,8 +122,14 @@ def _unique(records):
 
 
 def template():
-    return workbook("Accounts", COLUMNS, [dict(display_name="Post Author", handle="post_author",
-                                               group="default", verified="no")])
+    guide_rows = [
+        ("display_name", "Required. Account display name / 必填，账号显示昵称", "Maya Lin"),
+        ("handle", "Required & unique. Handle/UID without @ or u/ / 必填且唯一，账号 Handle（无需 @ 或 u/）", "mayalin"),
+        ("avatar_file", "Optional. Matching filename in uploaded/Drive avatar pool / 可选，头像池中对应的文件名", "maya.jpg"),
+        ("verified", "Optional. Blue verified badge: yes/no, true/false, 1/0 / 可选，是否蓝标认证（默认 no）", "no"),
+        ("group", "Optional. Group tag for batch filtering (blank = default) / 可选，分组标签（留空归入 default）", "default"),
+    ]
+    return workbook("Accounts", COLUMNS, [], guide_rows=guide_rows)
 
 
 class PoolShortage(InputError):
