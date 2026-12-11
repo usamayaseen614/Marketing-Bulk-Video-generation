@@ -74,11 +74,21 @@ PATHS = {
     "forward": "m14 3 8 7-8 7v-5c-5 0-8 2-11 6 1-7 3-11 11-11z",
     "back": "m9 4-7 7 7 6v-4c5 0 8 1 12 6-1-7-5-10-12-10z",
     "planet": "M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM5 11c-6 5-3 7 5 4s15-8 11-8l-2.5.5",
+    "award": "M18 9a6 6 0 1 1-12 0 6 6 0 1 1 12 0ZM7.5 13 4 19l4-.5 1.5 3 3-6.5M16.5 13l3.5 6-4-.5-1.5 3-3-6.5",
+    "search": "M16.5 10a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0ZM15 15l6 6",
+    "collapse": "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM7 12h10",
 }
 
 MORE = ('<svg aria-label="More" viewBox="0 0 24 24" fill="currentColor">'
         '<circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/>'
         '<circle cx="12" cy="19" r="1.8"/></svg>')
+
+SNOO = ('<svg aria-hidden="true" viewBox="0 0 32 32" fill="#fff" stroke="#253942" stroke-width="1.3" '
+        'stroke-linejoin="round"><path d="m16 12 2-7 5 1.4" fill="none"/><circle cx="24" cy="7" r="2.2"/>'
+        '<circle cx="6.5" cy="16" r="3"/><circle cx="25.5" cy="16" r="3"/>'
+        '<ellipse cx="16" cy="18" rx="10.4" ry="7.4"/><g fill="#ff4500" stroke="none">'
+        '<circle cx="12" cy="17" r="1.65"/><circle cx="20" cy="17" r="1.65"/></g>'
+        '<path d="M12 21q4 3 8 0" fill="none" stroke-linecap="round"/></svg>')
 
 
 def icon(name):
@@ -203,6 +213,53 @@ svg { width:18px; height:18px; flex:none }
 .reddit .comment .text { margin:4px 0 6px }
 .reddit .comment .actions { justify-content:flex-end; gap:14px; color:var(--muted); min-height:26px; font-size:12px }
 .reddit .comment .count { gap:6px }
+
+.reddit_highlight { --fg:#0f1a1c; --muted:#52636b; --line:#c6cfd3; --soft:#e5ebee;
+                    --card:#fef8d6; --card-border:transparent; --thread:#c7c19e }
+.reddit_highlight.dark { --bg:#0e1113; --fg:#f2f4f5; --muted:#acb9bf; --line:#465459; --soft:#1a282d;
+                         --card:#241f0e; --card-border:#3b3214; --thread:#685d3a; --reply-text:#eceef0 }
+.reddit_highlight main { padding:10px 10px 8px }
+.reddit_highlight header { gap:6px; font-size:11.5px; line-height:1.25 }
+.reddit_highlight .by { flex-wrap:wrap; column-gap:4px }
+.reddit_highlight .by b, .reddit_highlight .when, .reddit_highlight .who { white-space:normal }
+.reddit_highlight .when { flex:0 1 auto }
+.reddit_highlight .avatar { width:28px; height:28px; background:#b9dba3 }
+.reddit_highlight header .avatar { width:26px; height:26px; background:#b5e0f6 }
+.reddit_highlight .avatar svg { width:88%; height:88% }
+.reddit_highlight svg[aria-label="More"] { transform:rotate(90deg); width:16px; height:16px }
+.reddit_highlight h2 { margin:9px 0 0; font-size:20px; letter-spacing:-.3px; line-height:1.25 }
+.reddit_highlight .post-text { margin-top:6px; font-size:14px; line-height:1.4 }
+.reddit_highlight main > .actions { margin:14px 0 6px; gap:7px }
+.reddit_highlight .pill { border:0; height:25px; padding:0 9px; gap:5px; font-size:11.5px }
+.reddit_highlight .pill:last-child { margin-left:0 }
+.reddit_highlight .pill svg { width:14px; height:14px }
+.conversation, .comment-search { border:1px solid var(--line); border-radius:20px; color:var(--muted) }
+.conversation { padding:7px 12px; font-size:12px }
+.discussion-tools { display:flex; align-items:center; gap:10px; margin:7px 0 0; font-size:11px; color:var(--muted) }
+.discussion-tools span { display:flex; align-items:center; gap:4px }
+.discussion-tools svg { width:12px; height:12px }
+.discussion-tools .comment-search { padding:5px 12px; gap:6px }
+.highlight-card { margin:9px -4px 0; padding:7px 6px 5px; border-radius:14px; background:var(--card);
+                  border:1px solid var(--card-border); color:var(--reply-text,var(--fg)) }
+.highlight-reply, .reply-core { position:relative }
+.highlight-reply .by { min-height:28px; padding-left:34px; font-size:12px }
+.highlight-reply .avatar { position:absolute; left:0; top:0 }
+.highlight-reply .text { margin:3px 0 5px 34px; white-space:pre-line; font-size:14px; line-height:1.42 }
+.highlight-reply .actions { height:24px; gap:12px; color:var(--muted); font-size:11.5px; font-weight:600 }
+.highlight-reply .actions svg { width:14px; height:14px }
+.highlight-reply .actions .count { gap:5px }
+.highlight-reply svg[aria-label="up"] { color:#ff4500; fill:currentColor }
+.highlight-reply svg[aria-label="collapse"] { position:relative; z-index:1; margin:0 -5px 0 7px;
+                                            background:var(--card); border-radius:50% }
+.reply-core::before, .highlight-reply > .highlight-reply::before { content:""; position:absolute;
+                                                                  left:14px; border-left:1px solid var(--thread) }
+.reply-core::before { top:28px; bottom:12px }
+.highlight-reply > .highlight-reply { margin:6px 0 0 34px }
+/* From the parent's collapse control to the center of the child avatar. */
+.highlight-reply > .highlight-reply::before { left:-20px; top:-18px; height:32px; width:20px;
+                                             box-sizing:border-box; border-bottom:1px solid var(--thread);
+                                             border-bottom-left-radius:10px }
+.highlight-reply > .highlight-reply .avatar { background:#d5c7ee }
 """
 
 
@@ -227,6 +284,8 @@ def avatar(person, assets, head=False, *, platform="x"):
     if person["avatar"]:
         src = _image(assets / person["avatar"], (180, 180))
         return f'<img class="{cls}" src="{src}" alt="">'
+    if platform == "reddit_highlight":
+        return f'<span class="{cls}">{SNOO}</span>'
     if platform == "reddit":
         return f'<span class="{cls}">{escape(person["display_name"][:1].upper())}</span>'
     if platform == "x":
@@ -320,6 +379,8 @@ def _comment(m, slot, assets):
 
 
 def _fragment(meta, assets):
+    if meta["platform"] == "reddit_highlight":
+        return _highlight_fragment(meta, assets)
     post = _post(meta, assets)
     replies = "".join(_comment(meta, s, assets) for s in ("comment1", "comment2") if s in meta)
     if not replies:
@@ -330,6 +391,41 @@ def _fragment(meta, assets):
     elif meta["platform"] == "instagram":
         post += '<h2 class="ig-sheet">Comments</h2>'
     return post + replies
+
+
+def _highlight_fragment(m, assets):
+    title = m["post_title"].strip()
+    headline = escape(title or m["post"])
+    body = f'<div class="text post-text">{escape(m["post"])}</div>' if title else ""
+    handle = escape(m["accounts"]["post"]["handle"])
+    sub, stamp = escape(m["subreddit"]), escape(m["times"]["post_time"])
+    metrics = m["metrics"]
+    post = (f'<header><span class="avatar">{SNOO}</span><div class="identity"><div class="by">'
+            f'<b>r/{sub}</b><span class="when">• {stamp}</span></div><div class="who">u/{handle}</div>'
+            f'</div>{MORE}</header><h2 class="text">{headline}</h2>{body}'
+            f'<div class="actions"><span class="pill">{icon("up")}{shorthand(metrics["post_likes"])}{icon("down")}</span>'
+            f'<span class="pill">{icon("reddit-comment")}{shorthand(metrics["post_comments"])}</span>'
+            f'<span class="pill">{icon("award")}</span><span class="pill">{icon("forward")}Share</span></div>'
+            '<div class="conversation">Join the conversation</div><div class="discussion-tools">'
+            f'<span>Sort by: <b>Best</b>{icon("chevron-down")}</span>'
+            f'<span class="comment-search">{icon("search")}Search Comments</span></div>')
+    replies = ""
+    for slot in ("comment2", "comment1"):
+        if slot in m:
+            replies = _highlight_reply(m, slot, assets, child=replies)
+    return post + (f'<div class="highlight-card">{replies}</div>' if replies else "")
+
+
+def _highlight_reply(m, slot, assets, child):
+    person = m["accounts"][slot]
+    photo = avatar(person, assets, platform="reddit_highlight")
+    stamp = escape(m["times"][slot + "_time"])
+    likes = shorthand(m["metrics"][slot + "_likes"])
+    return (f'<section class="highlight-reply"><div class="reply-core"><div class="by">{photo}'
+            f'<b>{escape(person["handle"])}</b><span class="when">• {stamp}</span></div>'
+            f'<div class="text">{escape(m[slot])}</div><div class="actions">{icon("collapse")}'
+            f'<span class="count">{icon("up")}{likes}{icon("down")}</span>'
+            f'<span class="count">{icon("reddit-comment")}Reply</span>{MORE}</div></div>{child}</section>')
 
 
 @contextmanager

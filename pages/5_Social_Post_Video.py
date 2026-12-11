@@ -19,7 +19,8 @@ import social_post_plan as planner
 import social_post_presets as presets
 from social_post_renderer import screenshots, video_frame, encode
 
-LABELS = {"x": "X (Twitter)", "instagram": "Instagram", "reddit": "Reddit", "dark": "Dark", "light": "Light",
+LABELS = {"x": "X (Twitter)", "instagram": "Instagram", "reddit": "Reddit", "reddit_highlight": "Reddit (Highlighted)",
+          "dark": "Dark", "light": "Light",
           "images": "PNG images", "videos": "MP4 videos", "both": "PNG and MP4",
           "portrait": "Portrait (1080 × 1920)", "landscape": "Landscape (1920 × 1080)",
           "round_robin": "Round robin", "random": "Random", "fixed": "Fixed", "range": "Random range",
@@ -270,7 +271,7 @@ def page():
     c = Controls()
     o = c.settings
     o["platforms"] = st.multiselect(t("Platforms"), planner.PLATFORMS, default=o["platforms"],
-                                    format_func=option_labels(planner.PLATFORMS, lambda k: LABELS[k]),
+                                    format_func=option_labels(planner.PLATFORMS, lambda k: t(LABELS[k])),
                                     key=c.prefix + "platforms")
     c.choice("distribution", "Platform distribution", ["round_robin", "random"])
     c.choice("theme", "Screenshot theme", ["dark", "light"])

@@ -14,7 +14,7 @@ from social_post_excel import InputError, SLOTS
 RANGES = dict(post_views="80000-120000", post_likes="10000-39000", post_comments="1200-4600",
               post_reposts="500-1500", post_bookmarks="700-3200", comment1_likes="100-1800",
               comment2_likes="50-900", comment1_replies="3-50", comment2_replies="0-30")
-PLATFORMS = ("x", "instagram", "reddit")
+PLATFORMS = ("x", "instagram", "reddit", "reddit_highlight")
 
 
 def defaults():
@@ -161,13 +161,15 @@ class RowError(InputError):
 
 
 def _resolve(row, o, index, accounts, active_ids, pools, rng):
-    platform = (row.get("platform") or "").lower()
+    platform = row.get("platform")
     if not platform:
         if not o["platforms"]:
             raise InputError("Select at least one platform.")
         platform = (rng.choice(o["platforms"]) if o["distribution"] == "random"
                     else o["platforms"][index % len(o["platforms"])])
-    platform = {"twitter": "x", "ig": "instagram", "x (twitter)": "x"}.get(platform, platform)
+    platform_key = re.sub(r"[\s_-]+", "_", platform.strip().lower())
+    platform = {"twitter": "x", "ig": "instagram", "x_(twitter)": "x",
+                "reddit2": "reddit_highlight", "reddit_qa": "reddit_highlight"}.get(platform_key, platform_key)
     theme = (row.get("theme") or o["theme"]).lower()
     orient = (row.get("orientation") or o["orientation"]).lower()
     orient = {"9:16": "portrait", "16:9": "landscape"}.get(orient, orient)
@@ -190,7 +192,7 @@ def _resolve(row, o, index, accounts, active_ids, pools, rng):
         elif pools["images"]:
             image = rng.choice(pools["images"])
     subs = [s.strip().removeprefix("r/") for s in (row.get("subreddit") or o["subreddits"]).split(",") if s.strip()]
-    if platform == "reddit" and not subs:
+    if platform in ("reddit", "reddit_highlight") and not subs:
         raise InputError("Enter a subreddit or subreddit pool.")
     meta = dict(platform=platform, theme=theme, orientation=orient, subreddit=rng.choice(subs) if subs else "",
                 accounts=people, post_image=image, post_title=row.get("post_title", ""),

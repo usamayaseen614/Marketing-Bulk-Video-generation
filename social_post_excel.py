@@ -139,12 +139,13 @@ _POST_GUIDE_DETAILS = {
         SAMPLE["comment1"],
     ),
     "comment 2": (
-        "Optional second comment. Leave blank to hide / 可选，第 2 条评论；留空则不显示",
+        "Optional. In reddit_highlight, replies to comment 1 when present / 可选；高亮模板中如有评论 1，则作为其子回复",
         SAMPLE["comment2"],
     ),
     "platform": (
-        "x, instagram, or reddit (blank = page setting) / 平台：x、instagram、reddit（留空使用页面设置）",
-        "x",
+        "x, instagram, reddit, or reddit_highlight (aliases: reddit2, reddit_qa). Blank uses page settings."
+        " / 平台可留空以使用页面设置；高亮回复模板也可填 reddit2 或 reddit_qa",
+        "reddit_highlight",
     ),
     "theme": (
         "dark or light (blank = page setting) / 主题：dark（暗黑）或 light（浅色）",
@@ -155,11 +156,13 @@ _POST_GUIDE_DETAILS = {
         "portrait",
     ),
     "subreddit": (
-        "Reddit community name without r/ prefix (Reddit only) / Reddit 子版块名（不含 r/ 前缀，仅 Reddit 生效）",
+        "Community for reddit and reddit_highlight. Blank uses the subreddit pool."
+        " / 两种 Reddit 模板的子版块名，留空使用页面的子版块池",
         "nostalgia",
     ),
     "post_title": (
-        "Optional bold post title (Reddit only; blank = body only) / 可选加粗标题（仅 Reddit 生效，留空仅显示正文）",
+        "Optional headline above post. If blank, reddit shows post as body and reddit_highlight shows it as headline."
+        " / 可选标题；留空时，普通 Reddit 模板将 post 显示为正文，高亮模板将其显示为标题",
         "What do you remember about your first teddy bear?",
     ),
     "post_image": (
@@ -264,7 +267,9 @@ def template():
         hints[slot + "_account"] = "Account pool ID, handle or display name. Matching ignores case."
         hints[slot + "_avatar"] = "Filename in the avatar image pool. Use the full relative path for duplicate filenames."
         hints[slot + "_time"] = "Examples: 7m, 1h-3h, 10:57 AM · Aug 21, 2026, or 2026-08-01..2026-08-21."
-    hints.update(platform="x, instagram, or reddit", theme="dark or light",
+    for column in ("platform", "subreddit", "post_title"):
+        hints[column] = _POST_GUIDE_DETAILS[column][0]
+    hints.update(theme="dark or light",
                  orientation="portrait, landscape, 9:16, or 16:9", duration="Video length in seconds.",
                  post_image="Instagram photo filename. Leave blank to use the image pool or a text card.",
                  bgm_file="Audio or video filename from the soundtrack pool.")

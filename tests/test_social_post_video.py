@@ -108,6 +108,40 @@ def test_sheet_and_template():
         excel.read_sheet(b"post,comment 1,Comment_1\nX,a,b", "a.csv")
 
 
+def test_highlight_worksheet_guide():
+    book = load_workbook(BytesIO(excel.template()))
+    try:
+        header = {cell.value: cell for cell in book["Posts"][1]}
+        assert len(header) == 41
+        guide = {name: desc for name, desc, _ in book["Guide"].values}
+        for column in ("platform", "subreddit", "post_title"):
+            assert "reddit_highlight" in header[column].comment.text and "reddit_highlight" in guide[column]
+        assert all(alias in guide["platform"] for alias in ("reddit2", "reddit_qa"))
+    finally:
+        book.close()
+
+
+@pytest.mark.parametrize("alias", ["reddit_highlight", "Reddit-Highlight", "REDDIT HIGHLIGHT",
+                                   "reddit2", "Reddit_QA", "reddit-qa", " reddit  QA "])
+def test_highlight_excel_alias(alias):
+    rows = excel.read_sheet(sheet([["post", "post_handle", "platform", "subreddit"],
+                                   ["A question?", "asker", alias, "r/AskReddit"]]))
+    m = planned(rows)[0]["meta"]
+    assert (m["platform"], m["subreddit"], m["times"]["post_time"]) == ("reddit_highlight", "AskReddit", "4h")
+
+
+def test_highlight_page_setting_and_subreddit_pool():
+    options = dict(plan.defaults(), platforms=["reddit_highlight"], subreddits="", post_time_mode="range")
+    row = dict(excel.SAMPLE, _row=2)
+    with pytest.raises(plan.RowError, match="Enter a subreddit"):
+        planned([row], options)
+    row["subreddit"] = "AskReddit"
+    highlight = planned([row], options)[0]["meta"]
+    classic = planned([dict(row, platform="reddit")], options)[0]["meta"]
+    assert highlight["platform"] == "reddit_highlight"
+    assert highlight["times"] == classic["times"]
+
+
 def test_accounts_import_and_snapshot(db):
     p = AccountPool()
     a = p.save("Author", "@AUTHOR", "team", True, avatar=BytesIO(png_bytes()))
@@ -250,7 +284,8 @@ def capture():
 
 
 @pytest.mark.parametrize("platform,photo,title", [("x", False, ""), ("instagram", False, ""),
-                         ("instagram", True, ""), ("reddit", False, ""), ("reddit", False, "Title")])
+                         ("instagram", True, ""), ("reddit", False, ""), ("reddit", False, "Title"),
+                         ("reddit_highlight", False, ""), ("reddit_highlight", False, "Title")])
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_dynamic_fragment(capture, tmp_path, platform, photo, title, theme):
     assets = pools()
@@ -270,9 +305,13 @@ def test_dynamic_fragment(capture, tmp_path, platform, photo, title, theme):
         capture(m, tmp_path, tmp_path / "fragment.png")
         with Image.open(tmp_path / "fragment.png") as im:
             assert im.width == 1080
-            assert im.getpixel((0, 0))[:3] == (
-                (255, 255, 255) if theme == "light" else (14, 17, 19) if platform == "reddit" else (0, 0, 0))
+            dark_bg = (14, 17, 19) if platform in ("reddit", "reddit_highlight") else (0, 0, 0)
+            assert im.getpixel((0, 0))[:3] == ((255, 255, 255) if theme == "light" else dark_bg)
             assert im.getpixel((0, im.height - 1)) == im.getpixel((0, 0))
+            if platform == "reddit_highlight":
+                card_rgb = (254, 248, 214) if theme == "light" else (36, 31, 14)
+                footer = im.getpixel((im.width // 2, im.height - 36))[:3]
+                assert footer == (card_rgb if n else im.getpixel((0, 0))[:3])
             heights.append(im.height)
     assert heights[0] < heights[1] < heights[2]
 
@@ -309,8 +348,64 @@ def test_mobile_post_controls(tmp_path):
                 assert comment.locator(".ig-like").inner_text() == renderer.shorthand(meta["metrics"]["comment2_likes"])
             else:
                 assert page.get_by_text("r/" + meta["subreddit"], exact=True).is_visible()
+                assert page.locator("header .follow").inner_text() == "Join"
+                assert page.locator("main > .comment").count() == 2
+                assert page.locator("h2, .highlight-card, .conversation").count() == 0
+                assert page.locator("main > .post-text").inner_text() == row["post"]
                 assert page.locator(".comment .actions [aria-label=More]").count() == 2
                 assert page.locator(".pill").last.inner_text() == "Share"
+        browser.close()
+
+
+def test_highlight_post_and_thread_layout(tmp_path):
+    assets = pools()
+    assets["avatars"] = SocialAssets.files([upload("reader.png", png_bytes())])
+    assets["avatars"].write(tmp_path / "avatars", ["reader.png"])
+    row = dict(excel.SAMPLE, _row=2, platform="reddit_highlight", subreddit="AskReddit",
+               post="A question?", post_title="  ", comment1="First line.\n\nAnother paragraph.",
+               comment2_avatar="reader.png")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"])
+        page = browser.new_page(viewport={"width": 360, "height": 800})
+        for slots in [(), ("comment1",), ("comment2",), ("comment1", "comment2")]:
+            inputs = {k: v for k, v in row.items() if k not in ("comment1", "comment2") or k in slots}
+            if len(slots) == 2:
+                inputs["post_title"] = "A headline"
+            m = planned([inputs], assets=assets)[0]["meta"]
+            page.set_content(f'<style>{renderer.CSS}</style><body class="reddit_highlight light">'
+                             f'<main>{renderer._fragment(m, tmp_path)}</main></body>')
+            assert page.locator("h2").inner_text() == ("A headline" if len(slots) == 2 else row["post"])
+            assert page.locator(".post-text").all_inner_texts() == ([row["post"]] if len(slots) == 2 else [])
+            assert page.locator("header .by b").inner_text() == "r/AskReddit"
+            assert page.locator("header .who").inner_text() == "u/post_author"
+            assert page.locator("header [aria-label=More]").is_visible()
+            assert page.get_by_text("Join", exact=True).count() == 0
+            assert page.locator(".pill").all_inner_texts() == [
+                renderer.shorthand(m["metrics"]["post_likes"]), renderer.shorthand(m["metrics"]["post_comments"]),
+                "", "Share"]
+            assert page.locator(".pill [aria-label=award]").is_visible()
+            assert page.get_by_text("Join the conversation", exact=True).is_visible()
+            assert page.get_by_text("Best", exact=True).is_visible()
+            assert page.get_by_text("Search Comments", exact=True).is_visible()
+            card = page.locator(".highlight-card")
+            assert card.count() == int(bool(slots))
+            assert card.locator(":scope > .highlight-reply").count() == int(bool(slots))
+            replies = card.locator(".reply-core")
+            assert replies.count() == len(slots)
+            for index, slot in enumerate(slots):
+                reply = replies.nth(index)
+                assert reply.locator(".by b").inner_text() == row[slot + "_handle"]
+                assert reply.locator(".when").inner_text() == "• " + m["times"][slot + "_time"]
+                assert reply.locator(".text").inner_text() == row[slot]
+                assert reply.locator(".count").all_inner_texts() == [renderer.shorthand(m["metrics"][slot + "_likes"]), "Reply"]
+                assert reply.locator("img.avatar").count() == int(slot == "comment2")
+            child_avatar = card.locator(".highlight-reply > .highlight-reply .avatar")
+            assert child_avatar.count() == int(len(slots) == 2)
+            if len(slots) == 2:
+                child = child_avatar.bounding_box()
+                assert child["x"] == replies.first.locator(".text").bounding_box()["x"]
+                bar = replies.first.locator(".actions").bounding_box()
+                assert child["y"] >= bar["y"] + bar["height"]
         browser.close()
 
 
@@ -364,6 +459,7 @@ def test_real_video(tmp_path, orientation, ext, mode, seconds):
 def test_queue_and_resume(db, mode, exts):
     o = dict(plan.defaults(), mode=mode, seconds=.2)
     rows = [dict(excel.SAMPLE, _row=n, output_name=f"bear_{n}", publish_tags="#bear", publish_title="Bear") for n in (2, 5)]
+    rows[1]["platform"] = "reddit_qa"
     jid = runner.enqueue(planned(rows, o), pools(), o, "queue")
     job = store.claim_next_job()
     assert worker._get_runner(job["kind"]) == runner.run
@@ -379,6 +475,7 @@ def test_queue_and_resume(db, mode, exts):
         assert set(z.namelist()) == {"manifest.csv", *(f"bear_{n}.{ext}" for n in (2, 5) for ext in exts)}
         records = list(csv.DictReader(StringIO(z.read("manifest.csv").decode("utf-8-sig"))))
     assert [r["row_index"] for r in records] == ["2", "5"]
+    assert [r["platform"] for r in records] == ["x", "reddit_highlight"]
     for r in records:
         assert r["status"] == store.ITEM_DONE and r["post_account"] == "post_author"
         assert r["publish_tags"] == "#bear" and r["publish_title"] == "Bear"
@@ -474,6 +571,7 @@ def test_ui_preview_presets_and_submit(db, monkeypatch):
     at.button(key="switch_language").click().run()
     assert at.title[0].value == "批量社交帖子截图与视频生成器"
     assert at.button(key="sp_submit").label == "提交帖子生成任务"
+    assert "Reddit（高亮回复）" in at.multiselect(key="sp_options_initial_platforms").options
     sample_posts = excel.workbook("Posts", excel.COLUMNS, [
         dict(excel.SAMPLE, platform="x", post_views="98.9K", post_likes="32000-38900",
              post_time="10:57 AM · Aug 21, 2026", publish_title="Childhood keepsakes",
