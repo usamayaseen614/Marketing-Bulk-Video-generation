@@ -27,16 +27,14 @@ long texts, at the chosen size).
 """
 
 import json
-from pathlib import Path
 
-import streamlit.components.v1 as components
+import streamlit.components.v2 as components
 
 from i18n import t
 from video_generator import FONT_CHOICES, TEXT_STYLES
 
 # On-screen width of the 1080px-wide canvas (scale ~= 0.39, height ~= 747px).
 STAGE_W = 420
-EDITOR_HEIGHT = 790  # iframe height (the component sets it via setFrameHeight)
 
 # Mirrors the engine's clamps: video boxes 50..canvas, CTA 10..canvas
 # (see box_dim in VideoGenerator._resolve_positions); text sizes get a
@@ -51,53 +49,41 @@ MAX_TEXT_SIZE = 250
 # centerline snaps onto it and shows a dotted line.
 SNAP_TOL = 8
 
-_COMPONENT_DIR = Path(__file__).parent / "editor_component"
 
-
-def _fill_template(payload_js: str) -> str:
+def _editor_js() -> str:
     consts = {
         "__STAGE_W__": STAGE_W,
-        "__EDITOR_HEIGHT__": EDITOR_HEIGHT,
         "__MIN_VIDEO_DIM__": MIN_VIDEO_DIM,
         "__MIN_CTA_DIM__": MIN_CTA_DIM,
         "__MIN_TEXT_SIZE__": MIN_TEXT_SIZE,
         "__MAX_TEXT_SIZE__": MAX_TEXT_SIZE,
         "__SNAP__": SNAP_TOL,
     }
-    html = _TEMPLATE
+    js = _SCRIPT
     for token, value in consts.items():
-        html = html.replace(token, str(value))
-    return html.replace("__PAYLOAD__", payload_js)
+        js = js.replace(token, str(value))
+    return js
 
 
 def render_editor_html(payload: dict) -> str:
     # "</" never occurs in base64, but row text can reach future payload
     # fields — escape it so the JSON can't close the <script>.
     data = json.dumps(payload).replace("</", "<\\/")
-    return _fill_template(data)
-
-
-def _write_component_page() -> None:
-    """The declared component serves a static page; the payload arrives via
-    the streamlit:render message instead of being baked into the HTML."""
-    _COMPONENT_DIR.mkdir(exist_ok=True)
-    doc = (
-        '<!DOCTYPE html><html><head><meta charset="utf-8"></head>'
-        '<body style="margin:0;background:transparent">'
-        + _fill_template("null")
-        + "</body></html>"
-    )
-    (_COMPONENT_DIR / "index.html").write_text(doc, encoding="utf-8")
+    return (_HTML + "<script>\n" + _editor_js()
+            + f"\nrenderEditor(document, {{payload: {data}}});\n</script>")
 
 
 def preview_editor(payload: dict, nonce: str, key: str = "preview_editor"):
     """Render the editor as a bidirectional component. Returns None until the
     user clicks "Save to Excel", then {nonce, token, values} where values maps
     Excel column names to the edited values. The nonce identifies which
-    preview the save belongs to (stale values echo back on reruns); the token
-    is unique per click so the app can tell a new save from an echo."""
-    return _component(payload=payload, nonce=nonce, key=key, default=None,
-                      translations={text: t(text) for text in (*_EDITOR_TEXT, *FONT_CHOICES, *TEXT_STYLES)})
+    preview the save belongs to and the token identifies a single click."""
+    translations = {text: t(text) for text in (*_EDITOR_TEXT, *FONT_CHOICES, *TEXT_STYLES)}
+    result = _component(
+        data={"payload": payload, "nonce": nonce, "translations": translations},
+        key=key, on_save_change=lambda: None,
+    )
+    return result.save
 
 
 _EDITOR_TEXT = (
@@ -123,7 +109,7 @@ _EDITOR_TEXT = (
 )
 
 
-_TEMPLATE = r"""
+_HTML = r"""
 <style>
   #wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;
           font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -213,15 +199,19 @@ _TEMPLATE = r"""
     <textarea id="copyBox" readonly placeholder="No changes yet — drag something!"></textarea>
   </div>
 </div>
-<script>
-(function () {
-  // Payload baked in (standalone test page) or null (Streamlit component
-  // mode, where it arrives via the streamlit:render message).
-  const EMBEDDED = __PAYLOAD__;
-  const stage = document.getElementById('stage');
-  const tbody = document.getElementById('rows');
-  const copyBox = document.getElementById('copyBox');
-  const saveBtn = document.getElementById('saveBtn');
+"""
+
+_SCRIPT = r"""
+function renderEditor(root, data, save) {
+  const stage = root.getElementById('stage');
+  // Preserve unsaved edits when the app reruns or the user switches language.
+  if (stage.editor && stage.editor.nonce === data.nonce) {
+    stage.editor.setLanguage(data.translations);
+    return;
+  }
+  const tbody = root.getElementById('rows');
+  const copyBox = root.getElementById('copyBox');
+  const saveBtn = root.getElementById('saveBtn');
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   let saveSeq = 0;
   let messages = {};
@@ -241,20 +231,15 @@ _TEMPLATE = r"""
       element[entry.property] = text(entry.message, ...entry.values);
     });
   }
-  label(document.getElementById("valuesTitle"), "textContent", "Excel values");
-  label(document.getElementById("editorHint"), "textContent", "Drag elements to move them, drag the corner handle to resize (texts resize their font size — but a text with a dashed fit box resizes the box instead, and re-fits its type when you preview again), recolor texts with the swatches, and give any text a background box with the bg swatch (“none” removes it). The opacity sliders make a text — or just its box — translucent, so the video shows through. Font and artistic style come from the sidebar / Excel and are shown for reference. A dotted line appears when an element is centered on the canvas. Changed values are highlighted — click “Save to Excel” to apply them to your sheet in one go.");
-  label(document.getElementById("columnTitle"), "textContent", "Column");
-  label(document.getElementById("wasTitle"), "textContent", "Was");
-  label(document.getElementById("nowTitle"), "textContent", "Now");
-  label(document.getElementById("saveBtn"), "textContent", "💾 Save to Excel");
-  label(document.getElementById("copyBtn"), "textContent", "Copy changed values");
-  label(document.getElementById("resetBtn"), "textContent", "Reset");
+  label(root.getElementById("valuesTitle"), "textContent", "Excel values");
+  label(root.getElementById("editorHint"), "textContent", "Drag elements to move them, drag the corner handle to resize (texts resize their font size — but a text with a dashed fit box resizes the box instead, and re-fits its type when you preview again), recolor texts with the swatches, and give any text a background box with the bg swatch (“none” removes it). The opacity sliders make a text — or just its box — translucent, so the video shows through. Font and artistic style come from the sidebar / Excel and are shown for reference. A dotted line appears when an element is centered on the canvas. Changed values are highlighted — click “Save to Excel” to apply them to your sheet in one go.");
+  label(root.getElementById("columnTitle"), "textContent", "Column");
+  label(root.getElementById("wasTitle"), "textContent", "Was");
+  label(root.getElementById("nowTitle"), "textContent", "Now");
+  label(root.getElementById("saveBtn"), "textContent", "💾 Save to Excel");
+  label(root.getElementById("copyBtn"), "textContent", "Copy changed values");
+  label(root.getElementById("resetBtn"), "textContent", "Reset");
   label(copyBox, "placeholder", "No changes yet — drag something!");
-
-
-  function post(type, extra) {
-    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, extra), '*');
-  }
 
   function init(DATA, nonce) {
     const scale = __STAGE_W__ / DATA.canvas_w;
@@ -967,11 +952,11 @@ _TEMPLATE = r"""
 
     // onclick assignment (not addEventListener) so re-init replaces the
     // previous payload's handlers instead of stacking them.
-    document.getElementById('resetBtn').onclick = () => {
+    root.getElementById('resetBtn').onclick = () => {
       items.forEach(item => item.reset());
       refresh();
     };
-    document.getElementById('copyBtn').onclick = () => {
+    root.getElementById('copyBtn').onclick = () => {
       const text = copyBox.value;
       if (!text) return;
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -989,38 +974,25 @@ _TEMPLATE = r"""
       items.forEach(item => item.cols().forEach(col => {
         if (String(col[1]) !== String(col[2])) values[col[0]] = col[2];
       }));
-      post('streamlit:setComponentValue', {
-        dataType: 'json',
-        value: { nonce: nonce, token: Date.now() + '-' + (++saveSeq), values: values },
-      });
+      save({nonce, token: Date.now() + '-' + (++saveSeq), values});
       saveBtn.textContent = text('Saved ✓');
       setTimeout(() => { saveBtn.textContent = text('💾 Save to Excel'); }, 1500);
     };
   }
 
-  if (EMBEDDED) {
-    saveBtn.style.display = 'none';  // standalone page: no app to receive values
-    init(EMBEDDED, null);
-  } else {
-    let lastNonce = null;
-    window.addEventListener('message', e => {
-      const m = e.data;
-      if (!m || m.type !== 'streamlit:render' || !m.args || !m.args.payload) return;
-      // Streamlit re-renders on every rerun; only rebuild when the previewed
-      // row actually changed, so in-progress edits survive app reruns.
-      setLanguage(m.args.translations);
-      if (m.args.nonce === lastNonce) return;
-      lastNonce = m.args.nonce;
-      init(m.args.payload, m.args.nonce);
-    });
-    post('streamlit:componentReady', { apiVersion: 1 });
-    post('streamlit:setFrameHeight', { height: __EDITOR_HEIGHT__ });
-  }
-})();
-</script>
+  setLanguage(data.translations);
+  if (!save) saveBtn.style.display = 'none';
+  init(data.payload, data.nonce);
+  stage.editor = {nonce: data.nonce, setLanguage};
+}
 """
 
-# Module level so the page exists before Streamlit serves the component dir
-# (and so the standalone helper can import without a running app).
-_write_component_page()
-_component = components.declare_component("preview_editor", path=str(_COMPONENT_DIR))
+_component = components.component(
+    "preview_editor",
+    html=_HTML,
+    js=_editor_js() + """
+export default function({parentElement, data, setTriggerValue}) {
+  renderEditor(parentElement, data, values => setTriggerValue("save", values));
+}
+""",
+)

@@ -44,6 +44,7 @@ Check button reports rather than something quietly rendered with the wrong text.
 
 from __future__ import annotations
 
+import io
 import json
 import re
 from dataclasses import dataclass, field
@@ -52,6 +53,7 @@ from typing import Iterable, Optional, Union
 
 import pandas as pd
 
+from excel_compat import normalize_xlsx
 from video_generator import CTA_CAPTION_ROLE, TEXT_ROLES, _clean_str
 from workspace import VIDEO_SUFFIXES
 
@@ -143,12 +145,8 @@ def read_grid(source: Union[bytes, str, Path], role: str) -> Grid:
     a few of both to anyone who has ever clicked below the data, and counting
     them would turn "6 rows, same as the sheet" into a row-count error nobody
     can see the cause of."""
-    if isinstance(source, bytes):
-        import io
-
-        frame = pd.read_excel(io.BytesIO(source), engine="openpyxl", dtype=object)
-    else:
-        frame = pd.read_excel(Path(source), engine="openpyxl", dtype=object)
+    data = source if isinstance(source, bytes) else Path(source).read_bytes()
+    frame = pd.read_excel(io.BytesIO(normalize_xlsx(data)), engine="openpyxl", dtype=object)
 
     columns = [str(c).strip() for c in frame.columns]
     keep = [i for i, name in enumerate(columns)
@@ -405,8 +403,6 @@ def template_bytes(role: str, promo_names: Iterable[str], n_rows: int) -> bytes:
             names.append(str(name))
     rows = max(1, int(n_rows))
     frame = pd.DataFrame({name: [""] * rows for name in names or ["promo.mp4"]})
-    import io
-
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         frame.to_excel(writer, sheet_name=str(role)[:31], index=False)

@@ -11,6 +11,8 @@ from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from excel_compat import normalize_xlsx
+
 SLOTS = ("post", "comment1", "comment2")
 METRICS = ("post_views", "post_likes", "post_comments", "post_reposts", "post_bookmarks",
            "comment1_likes", "comment2_likes", "comment1_replies", "comment2_replies")
@@ -38,7 +40,7 @@ def read_table(data: bytes, filename: str, columns, required) -> list[dict]:
     if filename.lower().endswith(".csv"):
         values = csv.reader(StringIO(data.decode("utf-8-sig")))
         return _records(values, columns, required)
-    book = load_workbook(BytesIO(data), read_only=True, data_only=True)
+    book = load_workbook(BytesIO(normalize_xlsx(data)), read_only=True, data_only=True)
     try:
         return _records(book.worksheets[0].values, columns, required)
     finally:

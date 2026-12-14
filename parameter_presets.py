@@ -17,6 +17,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 import config
 import generation_defaults as defaults
 import presets
+from excel_compat import normalize_xlsx
 from speech import synth
 from video_generator import (
     CANVAS_W, CANVAS_H, DEFAULT_CTA_VIDEO_SLOTS, MAX_CTA_VIDEO_SLOTS,
@@ -306,7 +307,7 @@ def to_excel(record: dict) -> bytes:
 
 def from_excel(data: bytes) -> tuple[str, dict]:
     try:
-        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=False)
+        wb = load_workbook(io.BytesIO(normalize_xlsx(data)), read_only=True, data_only=False)
     except Exception as exc:
         raise ValueError("Cannot read this .xlsx file.") from exc
     try:

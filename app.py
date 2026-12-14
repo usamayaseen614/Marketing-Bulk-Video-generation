@@ -20,6 +20,7 @@ from openpyxl import load_workbook
 import batching
 # Aliased: this module already binds `config` to the per-batch RenderConfig.
 import config as settings
+from excel_compat import normalize_xlsx
 import text_grids
 import ui_common
 from speech import synth as speech_synth
@@ -1285,7 +1286,8 @@ with col2:
 df = None
 if excel_file is not None:
     try:
-        df = pd.read_excel(io.BytesIO(excel_file.getvalue()), engine="openpyxl")
+        excel_bytes = normalize_xlsx(excel_file.getvalue())
+        df = pd.read_excel(io.BytesIO(excel_bytes), engine="openpyxl")
         df.columns = [str(c).strip() for c in df.columns]
     except Exception as exc:  # noqa: BLE001
         st.error(t("Could not read the Excel file: {0}", exc))
@@ -1974,6 +1976,7 @@ if voice_enabled and script_source == "upload":
             st.warning(t("No scripts found in `{0}`. Rows with an empty Voiceover cell will render silent.", script_file.name))
 
 hashtag_file = None
+hashtag_bytes = None
 if hashtag_source == "excel":
     hashtag_file = st.file_uploader(
         t("Hashtag sets (.xlsx) — one set per row in the first column"),
@@ -2004,8 +2007,8 @@ if hashtag_source == "excel":
             # sheet is obvious now rather than after a multi-hour job.
             try:
                 from captions import naming
-                preview = pd.read_excel(io.BytesIO(hashtag_file.getvalue()),
-                                        engine="openpyxl")
+                hashtag_bytes = normalize_xlsx(hashtag_file.getvalue())
+                preview = pd.read_excel(io.BytesIO(hashtag_bytes), engine="openpyxl")
                 parsed = [" ".join(naming.parse_hashtags(v))
                           for v in preview.iloc[:, 0].tolist()]
                 parsed = [p for p in parsed if p]
@@ -2459,8 +2462,7 @@ if "preview_payload" in st.session_state and not generate_clicked:
     saved = preview_editor(
         st.session_state["preview_payload"], st.session_state["preview_nonce"]
     )
-    # The component echoes its last value on every rerun — only apply a save
-    # that belongs to the current preview (nonce) and hasn't been seen (token).
+    # Only apply a save from the current preview (nonce) once per click (token).
     if (
         isinstance(saved, dict)
         and saved.get("nonce") == st.session_state.get("preview_nonce")
@@ -2480,7 +2482,7 @@ if "preview_payload" in st.session_state and not generate_clicked:
         st.rerun()
 
 row_edits = st.session_state.get("row_edits") or {}
-if row_edits and excel_file is not None and not generate_clicked:
+if row_edits and df is not None and not generate_clicked:
     rows_txt = ", ".join(str(r) for r in sorted(row_edits))
     st.success(
         t("Saved edits for row(s) {0} — applied to previews and generation. Download the updated"
@@ -2489,7 +2491,7 @@ if row_edits and excel_file is not None and not generate_clicked:
     col_dl, col_clear = st.columns([2, 1], vertical_alignment="center")
     col_dl.download_button(
         t("⬇️ Download updated Excel"),
-        data=updated_excel_bytes(excel_file.getvalue(), row_edits),
+        data=updated_excel_bytes(excel_bytes, row_edits),
         file_name=excel_file.name,
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
      key='_ui_app_download_updated_excel')
@@ -2572,7 +2574,7 @@ if generate_clicked and ready:
         # job (presets.py) gets the same bytes, so loading it brings the edits
         # back.
         _row_edits = st.session_state.get("row_edits") or {}
-        _sheet_bytes = updated_excel_bytes(excel_file.getvalue(), _row_edits)
+        _sheet_bytes = updated_excel_bytes(excel_bytes, _row_edits)
 
         # All promo videos are staged; the runner picks one per batch.
         _staged = (
@@ -2636,8 +2638,8 @@ if generate_clicked and ready:
         stage_uploads(assets, *_staged, progress=_progress,
                       defer_promos=promo_source == "drive_folder")
 
-        if hashtag_file is not None:
-            (assets / "hashtags.xlsx").write_bytes(hashtag_file.getvalue())
+        if hashtag_bytes is not None:
+            (assets / "hashtags.xlsx").write_bytes(hashtag_bytes)
         if script_file is not None:
             # Keep the real extension: the parser dispatches on it.
             suffix = Path(script_file.name).suffix.lower() or ".txt"

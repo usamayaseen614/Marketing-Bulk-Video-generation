@@ -14,6 +14,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from excel_compat import normalize_xlsx
 from integrations.drive import safe_name, unique_paths
 from video_transform import CHOICES, NUMBERS, defaults, parse_value, sample, validate_crop
 
@@ -66,7 +67,7 @@ def read_sheet(data: bytes, filename: str) -> list[dict]:
     if filename.lower().endswith(".csv"):
         rows = csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""), strict=True)
         return _read_rows(rows)
-    book = load_workbook(io.BytesIO(data), read_only=True)
+    book = load_workbook(io.BytesIO(normalize_xlsx(data)), read_only=True)
     try:
         return _read_rows(book.worksheets[0].values)
     finally:

@@ -18,6 +18,8 @@ from typing import Optional, Sequence
 
 import pandas as pd
 
+from excel_compat import normalize_xlsx
+
 logger = logging.getLogger(__name__)
 
 VOICEOVER_COLUMN = "Voiceover"
@@ -59,7 +61,7 @@ def parse_scripts(data: bytes, filename: str = "") -> list[str]:
     try:
         if suffix in {".xlsx", ".xlsm", ".csv"}:
             frame = (pd.read_csv(io.BytesIO(data)) if suffix == ".csv"
-                     else pd.read_excel(io.BytesIO(data), engine="openpyxl"))
+                     else pd.read_excel(io.BytesIO(normalize_xlsx(data)), engine="openpyxl"))
             for name in (VOICEOVER_COLUMN, "Script", "script", "voiceover"):
                 if name in frame.columns:
                     column = frame[name]
