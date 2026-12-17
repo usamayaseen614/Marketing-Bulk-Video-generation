@@ -874,8 +874,6 @@
   "**CTA copy** cells can hold several lines (Alt+Enter in Excel). They show one after another, splitting the time from *CTA copy appears at* (sidebar) to the end of the video.": "**引导文案**单元格可以包含多行（在 Excel 中按 Alt+Enter 换行）。多行会依次显示，平均分配从“引导文案出现时间”（侧边栏）到视频结束的时间。",
   "Excel/CSV: captions in the first column, under a header row. Text: one caption per line. Each CTA clip shows one caption picked at random from this pool (repeats allowed). Put a `|` in a caption to break the line there. Only used for videos with no CTA copy.": "Excel/CSV：字幕放在第一列，位于表头行下方。文本文件：每行一条字幕。每个引导片段从此池中随机选取一条字幕（允许重复）。在字幕中加入 `|` 可在该处换行。仅用于没有引导文案的视频。",
   "The outputs are in Google Drive.": "输出已保存到 Google 云端硬盘。",
-  "Download all {0} parts into one folder, then open the .001 file with 7-Zip.": "请将全部 {0} 个分卷下载到同一文件夹，然后用 7-Zip 打开 .001 文件。",
-  "ZIP part": "ZIP 分卷",
   "{0} render failures, {1} upload failures.": "{0} 个视频处理失败，{1} 个视频上传失败。",
   "Unreadable video: {0}": "无法读取视频：{0}",
   "Unknown or repeated columns: {0}": "无法识别或重复的列：{0}",

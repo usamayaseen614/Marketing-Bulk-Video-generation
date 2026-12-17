@@ -504,31 +504,27 @@ def test_file_and_directory_name_collision(tmp_path):
         assert (tmp_path / "nested.mp4/inner.mp4").read_bytes() == b"inner"
 
 
-def test_large_zip_download_reassembles(tmp_path, monkeypatch):
+def test_zip_download_offers_whole_archive_on_first_render(tmp_path):
+    from unittest.mock import patch
     from streamlit.testing.v1 import AppTest
     import ui_common
 
     archive = tmp_path / "transformed_videos.zip"
     with ZipFile(archive, "w") as zf:
         zf.writestr("input.mp4", bytes(range(256)))
-    monkeypatch.setattr(ui_common, "MAX_DOWNLOAD_BYTES", 128)
-    files = {}
-    button = ui_common.st.download_button
 
-    def capture(*args, data, file_name, **kwargs):
-        files[file_name] = data
-        return button(*args, data=data, file_name=file_name, **kwargs)
-
-    monkeypatch.setattr(ui_common.st, "download_button", capture)
-    at = AppTest.from_string(
-        f"from ui_common import offer_zip_download\noffer_zip_download({str(archive)!r}, 'job')"
-    ).run()
-    at.button[0].click().run()
-    for part in range(2, (archive.stat().st_size + 127) // 128 + 1):
-        at.number_input[0].set_value(part).run()
+    with patch.object(ui_common.st, "download_button", wraps=ui_common.st.download_button) as download:
+        at = AppTest.from_string(
+            f"from ui_common import offer_zip_download\noffer_zip_download({str(archive)!r}, 'job')"
+        ).run()
     assert not at.exception
-    assert files["transformed_videos.zip.001"]
-    assert b"".join(files[k] for k in sorted(files)) == archive.read_bytes()
+    assert not at.button and not at.number_input
+    download.assert_called_once()
+    options = download.call_args.kwargs
+    assert options["on_click"] == "ignore"
+    assert options["file_name"] == archive.name
+    assert options["mime"] == "application/zip"
+    assert options["data"]() == archive.read_bytes()
 
 
 def test_one_pixel_source(tmp_path, bundled):

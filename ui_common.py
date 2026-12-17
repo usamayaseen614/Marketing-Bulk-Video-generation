@@ -20,7 +20,6 @@ import config
 
 # Older workers/UI releases moved oversized result ZIPs here.
 STATIC_DOWNLOADS = config.STATIC_DOWNLOADS
-MAX_DOWNLOAD_BYTES = 128 * 1024 * 1024
 
 
 def get_session_id() -> str:
@@ -179,29 +178,14 @@ def offer_file_download(path: Path, slug: str, label: str,
 
 
 def offer_zip_download(zip_path: Path, slug: str, label: str = "⬇️ Download all videos (ZIP)") -> None:
-    """Offer a ZIP in bounded reads. Split volumes can be opened with 7-Zip."""
+    """Read only the selected archive when its download starts."""
     zip_path = Path(zip_path)
-    size = zip_path.stat().st_size
-    label = t(label)
-    if not st.session_state.get(f"want_zip_{slug}"):
-        if st.button(t("{0} ({1:.1f} MB)", label, size / 1024**2),
-                     key=f"askzip_{slug}", type="primary"):
-            st.session_state[f"want_zip_{slug}"] = True
-            st.rerun()
-        return
-
-    filename = zip_path.name
-    offset = 0
-    parts = (size + MAX_DOWNLOAD_BYTES - 1) // MAX_DOWNLOAD_BYTES
-    if parts > 1:
-        st.caption(t("Download all {0} parts into one folder, then open the .001 file with 7-Zip.", parts))
-        part = st.number_input(t("ZIP part"), 1, parts, key=f"zip_part_{slug}")
-        offset = (part - 1) * MAX_DOWNLOAD_BYTES
-        filename += f".{part:03d}"
-
-    with zip_path.open("rb") as archive:
-        archive.seek(offset)
-        data = archive.read(MAX_DOWNLOAD_BYTES)
-    st.download_button(label, data=data, file_name=filename, key=f"dlzip_{slug}",
-                       mime="application/octet-stream" if parts > 1 else "application/zip",
-                       type="primary")
+    st.download_button(
+        t("{0} ({1:.1f} MB)", t(label), zip_path.stat().st_size / 1024**2),
+        data=zip_path.read_bytes,
+        file_name=zip_path.name,
+        mime="application/zip",
+        key=f"dlzip_{slug}",
+        type="primary",
+        on_click="ignore",
+    )
