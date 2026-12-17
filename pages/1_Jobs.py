@@ -260,7 +260,12 @@ def render_job(job: dict, expanded: bool = False) -> None:
     if job["status"] == store.STATUS_RUNNING and job.get("stage"):
         header += f" ({stage_label(job['stage'])})"
 
-    with st.expander(t(header), expanded=expanded):
+    # Loading every closed job's sheets and items delays ZIP download requests.
+    with st.expander(t(header), expanded=expanded, key=f"job_{job['id']}",
+                     on_change="ignore" if expanded else "rerun") as panel:
+        if panel.open is False:
+            return
+
         counts = store.item_counts(job["id"], stage=stage_for(job))
         meta = st.columns(4)
         meta[0].metric(t("Submitted"), fmt_time(job["created_at"]))

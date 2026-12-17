@@ -504,7 +504,7 @@ def test_file_and_directory_name_collision(tmp_path):
         assert (tmp_path / "nested.mp4/inner.mp4").read_bytes() == b"inner"
 
 
-def test_zip_download_offers_whole_archive_on_first_render(tmp_path):
+def test_zip_download_offers_whole_archive_when_job_opens(tmp_path, monkeypatch):
     from unittest.mock import patch
     from streamlit.testing.v1 import AppTest
     import ui_common
@@ -513,12 +513,22 @@ def test_zip_download_offers_whole_archive_on_first_render(tmp_path):
     with ZipFile(archive, "w") as zf:
         zf.writestr("input.mp4", bytes(range(256)))
 
-    with patch.object(ui_common.st, "download_button", wraps=ui_common.st.download_button) as download:
-        at = AppTest.from_string(
-            f"from ui_common import offer_zip_download\noffer_zip_download({str(archive)!r}, 'job')"
-        ).run()
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "jobs.db")
+    monkeypatch.setattr(config, "JOBS_ROOT", tmp_path)
+    store.init_db()
+    for _ in range(2):
+        jid = store.create_job(store.KIND_TRANSFORM, label="Batch")
+        store.finish_job(jid, store.STATUS_SUCCEEDED, result={"zip_path": str(archive)})
+
+    app = Path(__file__).resolve().parents[1] / "app.py"
+    at = AppTest.from_file(str(app)).switch_page("pages/1_Jobs.py").run()
     assert not at.exception
-    assert not at.button and not at.number_input
+    assert len(at.expander) == 2 and not at.get("download_button")
+    at.session_state[f"job_{jid}"] = True
+    with patch.object(ui_common.st, "download_button", wraps=ui_common.st.download_button) as download:
+        at.run()
+    assert not at.exception
+    assert not at.number_input
     download.assert_called_once()
     options = download.call_args.kwargs
     assert options["on_click"] == "ignore"
