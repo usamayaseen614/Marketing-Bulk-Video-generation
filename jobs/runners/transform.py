@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
+from threading import Lock
 
 import config
 from integrations import drive
 from jobs import store
+from jobs.runners import parallel
 from packing import ZipWriter, verify
 from video_transform import defaults, probe, render
 
@@ -15,8 +17,10 @@ def run(job: dict) -> dict:
     jid = job["id"]
     options = job["params"]
     for _ in range(max(1, config.RENDER_ATTEMPTS)):
-        if not _render_items(jid, options):
+        pending = store.pending_render_items(jid)
+        if not pending:
             break
+        _render_items(jid, pending, options)
     drive_link, delivery_error = "", ""
     if options["delivery"] == "local":
         log = _manifest(jid, store.list_items(jid))
@@ -54,35 +58,29 @@ def run(job: dict) -> dict:
     return result
 
 
-def _render_items(jid: str, options: dict) -> bool:
-    assets = store.assets_dir(jid)
-    media = {}
-    retry = False
-    for item in store.pending_render_items(jid):
-        idx, meta = item["idx"], item["meta"]
-        params = meta["params"]
-        paths = {"inputs": meta["source"], "music": params["BGM_Track"]}
-        try:
-            for group, name in paths.items():
-                remote = options.get(group, {}).get(name)
-                if remote:
-                    store.set_stage(jid, f"downloading {idx}/{options['total']}")
-                    drive.download_file(remote["id"], assets / group / name, remote["size"])
-            store.set_stage(jid, f"rendering {idx}/{options['total']}")
-            source = assets / "inputs" / paths["inputs"]
-            if source not in media:
-                media[source] = probe(source)
-            dest = store.videos_dir(jid) / item["name"]
-            music = assets / "music" / paths["music"] if paths["music"] else None
-            applied = render(source, dest, params, media[source], music)
-            store.update_item(jid, idx, render_status=store.ITEM_DONE, render_error=None,
-                              render_attempts=item["render_attempts"] + 1, meta=dict(meta, applied=applied),
-                              upload_status=store.ITEM_SKIPPED if options["delivery"] == "local" else store.ITEM_PENDING)
-        except Exception as exc:
-            retry = item["render_attempts"] + 1 < config.RENDER_ATTEMPTS or retry
-            store.update_item(jid, idx, render_status=store.ITEM_FAILED, render_error=str(exc),
-                              render_attempts=item["render_attempts"] + 1)
-    return retry
+def _render_items(jid: str, pending: list[dict], options: dict) -> None:
+    def consume(rows):
+        for item in rows:
+            idx, meta = item["idx"], item["meta"]
+            params = meta["params"]
+            attempts = item["render_attempts"] + 1
+            try:
+                source = store.assets_dir(jid) / "inputs" / meta["source"]
+                media = get("inputs", meta["source"], probe)
+                music = get("music", params["BGM_Track"]) if params["BGM_Track"] else None
+                dest = store.videos_dir(jid) / item["name"]
+                applied = render(source, dest, params, media, music)
+            except Exception as exc:
+                store.update_item(jid, idx, render_status=store.ITEM_FAILED, render_error=str(exc),
+                                  render_attempts=attempts)
+            else:
+                store.update_item(jid, idx, render_status=store.ITEM_DONE, render_error=None,
+                                  render_attempts=attempts, meta=dict(meta, applied=applied),
+                                  upload_status=store.ITEM_SKIPPED if options["delivery"] == "local" else store.ITEM_PENDING)
+
+    store.set_stage(jid, "rendering")
+    with parallel.assets(jid, options) as get:
+        parallel.run(pending, config.TRANSFORM_WORKERS, consume)
 
 
 def _manifest(jid: str, items: list[dict]) -> Path:
@@ -111,34 +109,30 @@ def _pack(jid: str, path: Path, items: list[dict], log: Path | None = None) -> N
 
 
 def _publish_videos(jid: str, root: str, options: dict) -> None:
-    items = store.list_items(jid)
     archives = options["delivery"] == "chunks"
-    chunk = options["chunk_size"] if archives else 1
-    folders = {Path("."): root}
-    for offset in range(0, len(items), chunk):
-        # Chunk membership follows the saved plan even if a failed render succeeds on resume.
-        group = [i for i in items[offset:offset + chunk] if i["render_status"] == store.ITEM_DONE]
+    folders = {}
+    folder_lock = Lock()
+
+    def upload(number, group):
         pending = [i for i in group if i["upload_status"] != store.ITEM_DONE]
-        if not pending:
-            continue
         remaining = max(1, config.DRIVE_UPLOAD_ATTEMPTS) - min(i["upload_attempts"] for i in pending)
         if remaining <= 0:
-            continue
+            return
         ids = [i["idx"] for i in group]
-        store.set_stage(jid, f"uploading {min(offset + chunk, len(items))}/{len(items)}")
         parent = root
         if archives:
-            path = store.job_dir(jid) / "packing" / f"transform_{offset//chunk+1:03d}.zip"
+            path = store.job_dir(jid) / "packing" / f"transform_{number:03d}.zip"
             _pack(jid, path, group)
         else:
             relative = Path(group[0]["name"])
             path = store.videos_dir(jid) / relative
         for _ in range(remaining):
             try:
-                if not archives:
-                    if relative.parent not in folders:
-                        folders[relative.parent] = drive.ensure_path(relative.parent.parts, root)
-                    parent = folders[relative.parent]
+                if not archives and relative.parent.parts:
+                    with folder_lock:
+                        if relative.parent not in folders:
+                            folders[relative.parent] = drive.ensure_path(relative.parent.parts, root)
+                        parent = folders[relative.parent]
                 response = drive.upload_verified(path, parent, path.name)
             except Exception as exc:
                 store.set_upload_status(jid, ids, store.ITEM_FAILED, error=str(exc), count_attempt=True)
@@ -150,3 +144,5 @@ def _publish_videos(jid: str, root: str, options: dict) -> None:
                 break
         if archives:
             path.unlink()
+
+    parallel.publish(jid, options, upload)

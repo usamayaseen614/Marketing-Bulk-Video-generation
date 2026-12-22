@@ -175,6 +175,13 @@ FFMPEG_THREADS = _int("BVG_FFMPEG_THREADS", 0)
 FFMPEG_DECODE_THREADS = _int("BVG_FFMPEG_DECODE_THREADS", 1)
 
 
+# Each row runs its own FFmpeg process. Keep the per-process pools small on large hosts.
+_CPUS = os.cpu_count() or 1
+TRANSFORM_WORKERS = max(1, _int("BVG_TRANSFORM_WORKERS", min(32, _CPUS // 5)))
+TRANSFORM_FILTER_THREADS = max(1, _int("BVG_TRANSFORM_FILTER_THREADS", min(4, _CPUS)))
+SOCIAL_POST_WORKERS = max(1, _int("BVG_SOCIAL_POST_WORKERS", min(24, _CPUS // 5)))
+
+
 # --------------------------------------------------------------------------- voiceover
 
 # Spoken script + timed on-screen captions (see the speech/ package). Off by

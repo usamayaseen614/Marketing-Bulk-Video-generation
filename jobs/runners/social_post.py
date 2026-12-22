@@ -1,10 +1,12 @@
 """Stage, render and deliver a saved batch of post fragments."""
-from contextlib import ExitStack
 import csv
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import config
 from integrations import drive
 from jobs import store
+from jobs.runners import parallel
 from packing import ZipWriter, verify
 from social_post_assets import stage
 from social_post_excel import SLOTS, METRICS
@@ -26,18 +28,11 @@ def enqueue(items, pools, settings, label):
 def run(job):
     jid, options = job["id"], job["params"]
     stop = store.job_dir(jid) / "cancel_requested"
-    with ExitStack() as stack:
-        capture = None
-        for _ in range(max(1, config.RENDER_ATTEMPTS)):
-            pending = store.pending_render_items(jid)
-            if not pending or stop.exists():
-                break
-            if capture is None:
-                capture = stack.enter_context(screenshots())
-            for item in pending:
-                if stop.exists():
-                    break
-                _render(jid, item, options, capture)
+    for _ in range(max(1, config.RENDER_ATTEMPTS)):
+        pending = store.pending_render_items(jid)
+        if not pending or stop.exists():
+            break
+        _render_items(jid, pending, options, stop)
     link, error = "", ""
     if options["delivery"] != "local" and not stop.exists():
         drive.begin_run()
@@ -73,12 +68,28 @@ def run(job):
     return result
 
 
-def _render(jid, item, options, capture):
+def _render_items(jid, pending, options, stop):
+    def consume(rows):
+        with TemporaryDirectory(dir=store.work_dir(jid)) as work, screenshots() as capture:
+            for item in rows:
+                _render(jid, item, options, get, capture, Path(work))
+
+    store.set_stage(jid, "rendering")
+    with parallel.assets(jid, options["remote"]) as get:
+        parallel.run(pending, config.SOCIAL_POST_WORKERS, consume, stop)
+
+
+def _render(jid, item, options, get, capture, work):
     idx, m = item["idx"], item["meta"]
-    assets, work = store.assets_dir(jid), store.work_dir(jid)
+    assets = store.assets_dir(jid)
     try:
-        _download_assets(jid, m, options["remote"])
-        store.set_stage(jid, "rendering")
+        if m["post_image"]:
+            get("images", m["post_image"])
+        if m["bgm_file"]:
+            get("music", m["bgm_file"])
+        for person in m["accounts"].values():
+            if person["avatar"].startswith("avatars/"):
+                get("avatars", person["avatar"].removeprefix("avatars/"))
         outputs = store.videos_dir(jid)
         png = outputs / m["png"] if m["png"] else work / "post.png"
         mp4 = outputs / m["mp4"] if m["mp4"] else None
@@ -100,17 +111,6 @@ def _render(jid, item, options, capture):
     except Exception as exc:
         store.update_item(jid, idx, render_status=store.ITEM_FAILED, render_error=str(exc),
                           render_attempts=item["render_attempts"] + 1)
-
-
-def _download_assets(jid, meta, remote):
-    refs = [("images", meta["post_image"]), ("music", meta["bgm_file"])]
-    refs.extend(("avatars", p["avatar"].removeprefix("avatars/")) for p in meta["accounts"].values()
-                if p["avatar"].startswith("avatars/"))
-    for group, name in refs:
-        entry = remote.get(group, {}).get(name)
-        if entry:
-            store.set_stage(jid, "downloading")
-            drive.download_file(entry["id"], store.assets_dir(jid) / group / name, entry["size"])
 
 
 def _manifest(jid):
@@ -144,19 +144,10 @@ def _pack(path, files):
 
 
 def _publish(jid, options, root, stop):
-    items = store.list_items(jid)
-    chunks = options["delivery"] == "chunks"
-    size = options["chunk_size"] if chunks else 1
-    for offset in range(0, len(items), size):
-        if stop.exists():
-            break
-        group = [i for i in items[offset:offset + size] if i["render_status"] == store.ITEM_DONE]
-        if all(i["upload_status"] == store.ITEM_DONE for i in group):
-            continue
-        store.set_stage(jid, f"uploading {min(offset + size, len(items))}/{len(items)}")
+    def upload(number, group):
         paths = _files(jid, group)
-        if chunks:
-            archive = store.job_dir(jid) / "packing" / f"posts_{offset // size + 1:03d}.zip"
+        if options["delivery"] == "chunks":
+            archive = store.job_dir(jid) / "packing" / f"posts_{number:03d}.zip"
             _pack(archive, paths)
             response = drive.upload_verified(archive, root, archive.name)
             file_id = response["id"]
@@ -171,3 +162,5 @@ def _publish(jid, options, root, stop):
             file_id = uploaded[paths[0].name]
         store.set_upload_status(jid, [i["idx"] for i in group], store.ITEM_DONE,
                                 drive_file_id=file_id, count_attempt=True)
+
+    parallel.publish(jid, options, upload, stop)

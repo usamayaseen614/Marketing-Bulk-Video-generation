@@ -430,7 +430,7 @@ def _highlight_reply(m, slot, assets, child):
 
 @contextmanager
 def screenshots():
-    """One Chromium process, context and page for the entire batch."""
+    """Reuse a Chromium page on the thread that created it."""
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"])
         try:
@@ -492,7 +492,8 @@ def audio_timing(path):
 
 def encode(frame, destination, meta, options, music=None):
     duration = meta["duration"]
-    args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-loop", "1", "-framerate", "30", "-i", str(frame)]
+    args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-filter_threads", "1",
+            "-loop", "1", "-framerate", "30", "-threads", "1", "-i", str(frame)]
     if music:
         start, length = audio_timing(music)
         if meta["match_bgm"]:

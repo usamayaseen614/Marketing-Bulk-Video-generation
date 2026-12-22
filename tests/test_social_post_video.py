@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import random
 import subprocess
+from threading import Barrier
 from zipfile import ZipFile
 
 from openpyxl import Workbook, load_workbook
@@ -456,7 +457,17 @@ def test_real_video(tmp_path, orientation, ext, mode, seconds):
 
 
 @pytest.mark.parametrize("mode,exts", [("images", {"png"}), ("videos", {"mp4"}), ("both", {"png", "mp4"})])
-def test_queue_and_resume(db, mode, exts):
+def test_queue_and_resume(db, mode, exts, monkeypatch):
+    monkeypatch.setattr(config, "SOCIAL_POST_WORKERS", 2)
+    encoding = Barrier(2, timeout=15)
+    workspaces = set()
+
+    def encode(frame, destination, *args):
+        workspaces.add(frame.parent)
+        encoding.wait()
+        return renderer.encode(frame, destination, *args)
+
+    monkeypatch.setattr(runner, "encode", encode)
     o = dict(plan.defaults(), mode=mode, seconds=.2)
     rows = [dict(excel.SAMPLE, _row=n, output_name=f"bear_{n}", publish_tags="#bear", publish_title="Bear") for n in (2, 5)]
     rows[1]["platform"] = "reddit_qa"
@@ -468,6 +479,7 @@ def test_queue_and_resume(db, mode, exts):
     paths = list(store.videos_dir(jid).iterdir())
     original = {p: p.stat().st_mtime_ns for p in paths}
     if "mp4" in exts:
+        assert len(workspaces) == 2 and not any(path.exists() for path in workspaces)
         streams = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name",
                                            "-of", "csv=p=0", store.videos_dir(jid) / "bear_2.mp4"], text=True)
         assert streams.splitlines() == ["h264"]
@@ -532,13 +544,17 @@ def test_cancellation_and_presets(db):
 
 @pytest.mark.parametrize("delivery", ["files", "chunks"])
 def test_drive_delivery_checkpoints_and_local_fallback(db, monkeypatch, delivery):
+    monkeypatch.setattr(config, "DRIVE_UPLOAD_CONCURRENCY", 2)
+    uploads = Barrier(2, timeout=10)
     o = dict(plan.defaults(), delivery=delivery, chunk_size=1, drive_folder="dest")
     jid = runner.enqueue(planned([dict(excel.SAMPLE, _row=2), dict(excel.SAMPLE, _row=3)], o), pools(), o, "drive")
     published = {}
     monkeypatch.setattr(drive, "ensure_path", lambda _: "dest")
 
     def publish(path, folder, name):
-        assert folder == "dest"
+        assert folder == "dest" and drive._configured_target() == "dest"
+        if not published:
+            uploads.wait()
         if name in ("post_0003.png", "posts_002.zip") and name not in published:
             published[name] = None
             raise drive.DriveError("offline")

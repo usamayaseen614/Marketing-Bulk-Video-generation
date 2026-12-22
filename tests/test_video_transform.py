@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from threading import Barrier
 from zipfile import ZipFile
 
 import imageio_ffmpeg
@@ -269,18 +270,20 @@ def test_worker_resume_and_delivery(inputs, tmp_path, monkeypatch, bundled, mode
             raise KeyboardInterrupt
         return real_render(source, dest, *args)
     with monkeypatch.context() as first_run:
+        first_run.setattr(config, "TRANSFORM_WORKERS", 1)
         first_run.setattr(runner, "render", interrupt_second)
         with pytest.raises(KeyboardInterrupt):
             runner.run(job)
     assert store.item_counts(jid)["rendered"] == 1
     first_path = store.videos_dir(jid) / plans.tasks[0].output
     first_finished = first_path.stat().st_mtime_ns
-    runner._render_items(jid, job["params"])
+    runner._render_items(jid, store.pending_render_items(jid), job["params"])
     assert first_path.stat().st_mtime_ns == first_finished
     times = {p: p.stat().st_mtime_ns for p in store.videos_dir(jid).rglob("*.mp4")}
     assert len(times) == 3
     if mode != "local":
-        with pytest.raises(KeyboardInterrupt):
+        with monkeypatch.context() as interrupted_upload, pytest.raises(KeyboardInterrupt):
+            interrupted_upload.setattr(config, "DRIVE_UPLOAD_CONCURRENCY", 1)
             runner.run(job)
         assert store.item_counts(jid)["uploaded"] == (2 if mode == "chunks" else 1)
     assert store.requeue_stale_jobs(stale_seconds=0) == [jid]
@@ -317,6 +320,61 @@ def test_worker_resume_and_delivery(inputs, tmp_path, monkeypatch, bundled, mode
     assert jid in store.reap_old_jobs(retention_days=0)
     assert not store.job_dir(jid).exists()
     assert store.get_job(jid)["status"] == store.STATUS_SUCCEEDED
+
+
+@pytest.mark.parametrize("mode", ["files", "chunks"])
+def test_parallel_variants_and_uploads(inputs, tmp_path, monkeypatch, bundled, mode):
+    monkeypatch.setattr(config, "JOBS_ROOT", tmp_path)
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "jobs.db")
+    monkeypatch.setattr(config, "TRANSFORM_WORKERS", 2)
+    monkeypatch.setattr(config, "DRIVE_UPLOAD_CONCURRENCY", 2)
+    store.init_db()
+    jid = store.new_job_id()
+    store.make_job_dirs(jid)
+    source = "clips/shared.mp4"
+    plan = excel.expand([source], vt.defaults(), 4, None)
+    options = dict(delivery=mode, total=4, drive_folder="chosen", chunk_size=2,
+                   inputs={source: {"id": "source", "size": 0}})
+    store.create_job(store.KIND_TRANSFORM, options, job_id=jid, items=excel.job_items(plan.tasks, jid, []))
+    downloads, directories, uploaded = [], [], []
+    renders, uploads = Barrier(2, timeout=10), Barrier(2, timeout=10)
+
+    def download(file_id, path, size):
+        downloads.append(file_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(inputs / "silent.mp4", path)
+
+    def render(*args):
+        renders.wait()
+        return vt.render(*args)
+
+    def folder(parts, parent=None):
+        directories.append(tuple(parts))
+        return "/".join(parts)
+
+    def upload(path, parent, name):
+        assert drive._configured_target() == "chosen"
+        if name != "transform_log.csv":
+            uploads.wait()
+            if mode == "files":
+                assert parent == "clips" and path.stat().st_size
+            else:
+                with ZipFile(path) as archive:
+                    assert len(archive.namelist()) == 2
+        uploaded.append(name)
+        return {"id": name}
+
+    monkeypatch.setattr(drive, "download_file", download)
+    monkeypatch.setattr(runner, "render", render)
+    monkeypatch.setattr(drive, "ensure_path", folder)
+    monkeypatch.setattr(drive, "upload_verified", upload)
+    result = runner.run(store.claim_next_job())
+    assert result["uploaded"] == 4 and not result.get("error")
+    assert downloads == ["source"]
+    assert directories.count(("clips",)) == (1 if mode == "files" else 0)
+    assert uploaded[-1] == "transform_log.csv"
+    assert len(set(uploaded)) == len(uploaded) == (5 if mode == "files" else 3)
+    assert all(i["render_attempts"] == i["upload_attempts"] == 1 for i in store.list_items(jid))
 
 
 def test_probe_and_pitch_preserves_sync(inputs, tmp_path, bundled):

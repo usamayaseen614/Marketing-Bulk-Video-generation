@@ -301,12 +301,12 @@ def render(source: Path, dest: Path, p: dict, media: Media, music: Path | None =
              f"trim=duration={length}[v]"]
     if original or bgm:
         graph.extend(_audio_graph(p, end-start, original, bgm, audio_input, source_offset, offset, length))
-    args += ["-filter_complex_threads", "1", "-filter_complex", ";".join(graph), "-map", "[v]"]
+    args += ["-filter_complex_threads", str(config.TRANSFORM_FILTER_THREADS), "-filter_complex", ";".join(graph), "-map", "[v]"]
     args += ["-map", "[a]", "-c:a", "aac"] if original or bgm else ["-an"]
     if p["Strip_Metadata"]:
         args += ["-map_metadata", "-1", "-map_chapters", "-1"]
     args += ["-t", str(length), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-             "-threads", str(config.FFMPEG_THREADS), "-movflags", "+faststart"]
+             "-threads", str(config.FFMPEG_THREADS or 4), "-movflags", "+faststart"]
     dest.parent.mkdir(parents=True, exist_ok=True)
     pending = dest.with_name(dest.name + ".part")
     try:
