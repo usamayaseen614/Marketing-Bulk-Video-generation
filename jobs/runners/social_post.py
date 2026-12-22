@@ -74,9 +74,10 @@ def _render_items(jid, pending, options, stop):
             for item in rows:
                 _render(jid, item, options, get, capture, Path(work))
 
+    workers = config.SOCIAL_POST_IMAGE_WORKERS if options["mode"] == "images" else config.SOCIAL_POST_WORKERS
     store.set_stage(jid, "rendering")
     with parallel.assets(jid, options["remote"]) as get:
-        parallel.run(pending, config.SOCIAL_POST_WORKERS, consume, stop)
+        parallel.run(pending, workers, consume, stop)
 
 
 def _render(jid, item, options, get, capture, work):

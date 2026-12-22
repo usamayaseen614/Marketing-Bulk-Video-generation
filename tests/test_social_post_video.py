@@ -456,8 +456,13 @@ def test_real_video(tmp_path, orientation, ext, mode, seconds):
         assert min(decoded.getpixel((size[0] // 2, size[1] // 2))) >= 250
 
 
-@pytest.mark.parametrize("mode,exts", [("images", {"png"}), ("videos", {"mp4"}), ("both", {"png", "mp4"})])
-def test_queue_and_resume(db, mode, exts, monkeypatch):
+@pytest.mark.parametrize("mode,exts,workers", [
+    ("images", {"png"}, 1), ("videos", {"mp4"}, 2), ("both", {"png", "mp4"}, 2),
+])
+def test_queue_and_resume(db, mode, exts, workers, monkeypatch):
+    from unittest.mock import patch
+
+    monkeypatch.setattr(config, "SOCIAL_POST_IMAGE_WORKERS", 1)
     monkeypatch.setattr(config, "SOCIAL_POST_WORKERS", 2)
     encoding = Barrier(2, timeout=15)
     workspaces = set()
@@ -474,7 +479,9 @@ def test_queue_and_resume(db, mode, exts, monkeypatch):
     jid = runner.enqueue(planned(rows, o), pools(), o, "queue")
     job = store.claim_next_job()
     assert worker._get_runner(job["kind"]) == runner.run
-    result = runner.run(job)
+    with patch.object(runner, "screenshots", wraps=renderer.screenshots) as sessions:
+        result = runner.run(job)
+    assert sessions.call_count == workers
     assert result["rendered"] == 2 and not result.get("error")
     paths = list(store.videos_dir(jid).iterdir())
     original = {p: p.stat().st_mtime_ns for p in paths}
